@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Paparats — Hidden gems for Windows</title>
+    <meta
+      name="description"
+      content="Paparats is a curated Windows app store for modern utilities and independent software. Verified with Ed25519, SHA-256, and Authenticode. Zero ads, zero telemetry."
+    />
+    <style>
+      :root {
+        --bg: #0b171b;
+        --bg2: #102127;
+        --card: #13272e;
+        --line: rgba(238, 243, 242, 0.1);
+        --text: #eef3f2;
+        --text2: #a5b9b6;
+        --mint: #3fd19a;
+        --mint-dark: #1f6f52;
+        --mint-glow: rgba(63, 209, 154, 0.16);
+        --radius: 16px;
+        --font: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+        --mono: Consolas, ui-monospace, SFMono-Regular, monospace;
+      }
+
+      [data-theme="light"] {
+        --bg: #f6f8f7;
+        --bg2: #edf2f0;
+        --card: #ffffff;
+        --line: rgba(11, 23, 27, 0.1);
+        --text: #0f2026;
+        --text2: #4a6066;
+        --mint: #187a57;
+        --mint-dark: #146347;
+        --mint-glow: rgba(24, 122, 87, 0.1);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: var(--font);
+        background:
+          radial-gradient(900px 480px at 50% -80px, var(--mint-glow), transparent 65%), var(--bg);
+        color: var(--text);
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      a {
+        color: var(--mint);
+        text-decoration: none;
+      }
+
+      a:hover {
+        text-decoration: underline;
+      }
+
+      .wrap {
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 0 24px;
+      }
+
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 24px 0;
+        gap: 16px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-weight: 700;
+        font-size: 20px;
+        letter-spacing: -0.02em;
+        color: var(--text);
+      }
+
+      .mark {
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
+        background: linear-gradient(135deg, #27996e, #144d39);
+        display: grid;
+        place-items: center;
+        color: #eef3f2;
+        font-size: 16px;
+        font-weight: 700;
+      }
+
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .pill-btn {
+        border: 1px solid var(--line);
+        background: var(--card);
+        color: var(--text2);
+        border-radius: 999px;
+        padding: 6px 12px;
+        font: inherit;
+        font-size: 13px;
+        cursor: pointer;
+      }
+
+      .pill-btn[aria-pressed="true"],
+      .pill-btn:hover {
+        color: var(--text);
+        border-color: var(--mint);
+      }
+
+      .hero {
+        padding: 56px 0 48px;
+        text-align: center;
+      }
+
+      .badge {
+        display: inline-block;
+        padding: 5px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: var(--bg2);
+        color: var(--mint);
+        font-size: 13px;
+        font-weight: 600;
+        margin-bottom: 18px;
+      }
+
+      h1 {
+        margin: 0 auto 16px;
+        max-width: 720px;
+        font-size: clamp(34px, 5vw, 54px);
+        line-height: 1.08;
+        letter-spacing: -0.03em;
+      }
+
+      .lead {
+        margin: 0 auto 30px;
+        max-width: 640px;
+        color: var(--text2);
+        font-size: 18px;
+      }
+
+      .cta-row {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 12px;
+        margin-bottom: 20px;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 13px 22px;
+        border-radius: 12px;
+        font-weight: 600;
+        font-size: 15px;
+        border: 1px solid var(--line);
+        background: var(--card);
+        color: var(--text);
+      }
+
+      .btn.primary {
+        background: var(--mint-dark);
+        border-color: var(--mint);
+        color: #eef3f2;
+      }
+
+      .btn:hover {
+        text-decoration: none;
+        filter: brightness(1.08);
+      }
+
+      .cmd {
+        display: inline-block;
+        margin-top: 4px;
+        padding: 8px 14px;
+        border-radius: 10px;
+        background: var(--bg2);
+        border: 1px solid var(--line);
+        font-family: var(--mono);
+        font-size: 13px;
+        color: var(--text2);
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+        gap: 16px;
+        margin: 32px 0 56px;
+      }
+
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 22px;
+      }
+
+      .card h3 {
+        margin: 0 0 8px;
+        font-size: 16px;
+        letter-spacing: -0.01em;
+      }
+
+      .card p {
+        margin: 0;
+        color: var(--text2);
+        font-size: 14px;
+      }
+
+      section h2 {
+        font-size: 26px;
+        letter-spacing: -0.02em;
+        margin: 0 0 10px;
+      }
+
+      .sub {
+        margin: 0 0 22px;
+        color: var(--text2);
+      }
+
+      .trust-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 16px;
+        margin-bottom: 56px;
+      }
+
+      footer {
+        border-top: 1px solid var(--line);
+        padding: 28px 0 44px;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 16px;
+        color: var(--text2);
+        font-size: 14px;
+      }
+
+      .links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div class="brand">
+          <span class="mark" aria-hidden="true">Pp</span>
+          <span>Paparats</span>
+        </div>
+        <div class="controls">
+          <button class="pill-btn" data-lang="en" aria-pressed="true">EN</button>
+          <button class="pill-btn" data-lang="be" aria-pressed="false">BE</button>
+          <button class="pill-btn" data-lang="ru" aria-pressed="false">RU</button>
+          <button class="pill-btn" id="theme-toggle" type="button">Theme</button>
+        </div>
+      </header>
+
+      <main>
+        <section class="hero">
+          <span class="badge" data-i18n="badge"
+            >Paparats 1.0 · Windows 10 &amp; 11 (x64 / ARM64)</span
+          >
+          <h1 data-i18n="headline">Hidden gems for Windows. Verified before a byte runs.</h1>
+          <p class="lead" data-i18n="lead">
+            A fast, curated Windows app store for open-source utilities and independent tools. Zero
+            ads, zero telemetry, signed catalog manifests, and automatic updates straight from
+            authors’ releases.
+          </p>
+          <div class="cta-row">
+            <a
+              class="btn primary"
+              href="https://github.com/paparats-app/paparats/releases/latest"
+              data-i18n="download"
+            >
+              Download for Windows
+            </a>
+            <a class="btn" href="https://github.com/paparats-app/paparats" data-i18n="source">
+              Source on GitHub
+            </a>
+          </div>
+          <div class="cmd">winget install Paparats.Paparats</div>
+        </section>
+
+        <section class="grid" aria-label="Highlights">
+          <article class="card">
+            <h3 data-i18n="f1t">Curated quality apps</h3>
+            <p data-i18n="f1b">
+              Hand-picked tools and the Rising shelf of independent projects, installed from
+              authors’ official GitHub Releases in MSI, EXE, MSIX, ZIP, or 7z formats.
+            </p>
+          </article>
+          <article class="card">
+            <h3 data-i18n="f2t">No ads. No telemetry.</h3>
+            <p data-i18n="f2b">
+              Strict network allowlist. No accounts required, no analytics, no tracking IDs. Works
+              offline from a cached signed catalog snapshot.
+            </p>
+          </article>
+          <article class="card">
+            <h3 data-i18n="f3t">Smart updates &amp; library</h3>
+            <p data-i18n="f3b">
+              Background safe updates respecting metered networks, Windows Toast notifications,
+              custom collections, and one-click JSON app bundle export/import.
+            </p>
+          </article>
+          <article class="card">
+            <h3 data-i18n="f4t">Third-party channels</h3>
+            <p data-i18n="f4b">
+              Follow verified or community channels directly by HTTPS or GitHub URL, with clear
+              trust separation and explicit per-version consent for unsigned packages.
+            </p>
+          </article>
+        </section>
+
+        <section>
+          <h2 data-i18n="secTitle">Verify before trusting</h2>
+          <p class="sub" data-i18n="secSub">
+            Every step from catalog fetch to process execution is cryptographically verified and
+            isolated.
+          </p>
+          <div class="trust-grid">
+            <article class="card">
+              <h3 data-i18n="s1t">Ed25519 signed catalog</h3>
+              <p data-i18n="s1b">
+                Pinned primary and offline backup keys with rollback protection ensure catalog
+                manifests cannot be tampered with or downgraded.
+              </p>
+            </article>
+            <article class="card">
+              <h3 data-i18n="s2t">SHA-256 + Authenticode</h3>
+              <p data-i18n="s2b">
+                Downloads are held read-only while verified against pinned SHA-256 hashes and
+                Windows WinVerifyTrust signatures before launch.
+              </p>
+            </article>
+            <article class="card">
+              <h3 data-i18n="s3t">Job Objects &amp; safe archives</h3>
+              <p data-i18n="s3b">
+                Installers spawn via explicit argument vectors inside Windows Job Objects; portable
+                ZIP and 7z archives enforce strict zip-slip and size checks.
+              </p>
+            </article>
+          </div>
+        </section>
+      </main>
+
+      <footer>
+        <span>© 2026 Paparats contributors · MIT License</span>
+        <nav class="links" aria-label="Project links">
+          <a href="https://github.com/paparats-app/paparats">GitHub</a>
+          <a href="https://github.com/paparats-app/catalog">Catalog</a>
+          <a href="https://github.com/paparats-app/paparats/blob/main/PRIVACY.md">Privacy</a>
+          <a href="https://github.com/paparats-app/paparats/blob/main/SECURITY.md">Security</a>
+          <a href="https://github.com/paparats-app/paparats/blob/main/docs/creating-a-channel.md">
+            Create a channel
+          </a>
+        </nav>
+      </footer>
+    </div>
+
+    <script>
+      const copy = {
+        en: {
+          badge: "Paparats 1.0 · Windows 10 & 11 (x64 / ARM64)",
+          headline: "Hidden gems for Windows. Verified before a byte runs.",
+          lead: "A fast, curated Windows app store for open-source utilities and independent tools. Zero ads, zero telemetry, signed catalog manifests, and automatic updates straight from authors’ releases.",
+          download: "Download for Windows",
+          source: "Source on GitHub",
+          f1t: "Curated quality apps",
+          f1b: "Hand-picked tools and the Rising shelf of independent projects, installed from authors’ official GitHub Releases in MSI, EXE, MSIX, ZIP, or 7z formats.",
+          f2t: "No ads. No telemetry.",
+          f2b: "Strict network allowlist. No accounts required, no analytics, no tracking IDs. Works offline from a cached signed catalog snapshot.",
+          f3t: "Smart updates & library",
+          f3b: "Background safe updates respecting metered networks, Windows Toast notifications, custom collections, and one-click JSON app bundle export/import.",
+          f4t: "Third-party channels",
+          f4b: "Follow verified or community channels directly by HTTPS or GitHub URL, with clear trust separation and explicit per-version consent for unsigned packages.",
+          secTitle: "Verify before trusting",
+          secSub:
+            "Every step from catalog fetch to process execution is cryptographically verified and isolated.",
+          s1t: "Ed25519 signed catalog",
+          s1b: "Pinned primary and offline backup keys with rollback protection ensure catalog manifests cannot be tampered with or downgraded.",
+          s2t: "SHA-256 + Authenticode",
+          s2b: "Downloads are held read-only while verified against pinned SHA-256 hashes and Windows WinVerifyTrust signatures before launch.",
+          s3t: "Job Objects & safe archives",
+          s3b: "Installers spawn via explicit argument vectors inside Windows Job Objects; portable ZIP and 7z archives enforce strict zip-slip and size checks.",
+        },
+        be: {
+          badge: "Paparats 1.0 · Windows 10 і 11 (x64 / ARM64)",
+          headline: "Схаваныя скарбы для Windows. Праверка да першага байта.",
+          lead: "Хуткі адабраны каталог утыліт і незалежных праграм для Windows. Без рэкламы і тэлеметрыі, з падпісанымі маніфестамі і аўтаабнаўленнямі наўпрост з рэлізаў аўтараў.",
+          download: "Спампаваць для Windows",
+          source: "Зыходны код на GitHub",
+          f1t: "Адабраныя якасныя праграмы",
+          f1b: "Правераныя інструменты і паліца маладых праектаў: MSI, EXE, MSIX, партатыўныя ZIP і 7z наўпрост з афіцыйных GitHub Releases.",
+          f2t: "Без рэкламы і тэлеметрыі",
+          f2b: "Строгі белы спіс хастоў. Без акаўнтаў, аналітыкі і трэкераў. Працуе афлайн з падпісанага кеша каталога.",
+          f3t: "Разумныя абнаўленні і бібліятэка",
+          f3b: "Фонавыя бяспечныя абнаўленні з улікам лімітных сетак, сістэмныя паведамленні Windows, уласныя калекцыі і экспарт/імпарт набораў праграм.",
+          f4t: "Староннія каналы",
+          f4b: "Падпісвайцеся на правераныя і супольныя каналы па HTTPS або GitHub URL з яўным пацвярджэннем для непадпісаных зборак.",
+          secTitle: "Спачатку праверка — потым давер",
+          secSub:
+            "Кожны этап ад загрузкі каталога да запуску ўсталёўшчыка крыптаграфічна правераны.",
+          s1t: "Каталог з подпісам Ed25519",
+          s1b: "Убудаваныя асноўны і рэзервовы ключы з абаронай ад адкату гарантуюць цэласнасць маніфестаў.",
+          s2t: "SHA-256 + Authenticode",
+          s2b: "Файлы блакуюцца для чытання і правяраюцца па SHA-256 і Windows WinVerifyTrust перад запускам.",
+          s3t: "Job Objects і бяспечныя архівы",
+          s3b: "Усталёўшчыкі запускаюцца без shell у Windows Job Objects; ZIP і 7z правяраюцца ад zip-slip і перапаўнення.",
+        },
+        ru: {
+          badge: "Paparats 1.0 · Windows 10 и 11 (x64 / ARM64)",
+          headline: "Скрытые сокровища для Windows. Проверка до запуска.",
+          lead: "Быстрый курируемый каталог утилит и независимых приложений для Windows. Без рекламы и телеметрии, с подписанными манифестами и автообновлениями напрямую из релизов авторов.",
+          download: "Скачать для Windows",
+          source: "Исходный код на GitHub",
+          f1t: "Отобранные качественные приложения",
+          f1b: "Проверенные инструменты и полка молодых проектов: MSI, EXE, MSIX, портативные ZIP и 7z напрямую из официальных GitHub Releases.",
+          f2t: "Без рекламы и телеметрии",
+          f2b: "Строгий белый список хостов. Без аккаунтов, аналитики и трекеров. Работает офлайн из подписанного кэша каталога.",
+          f3t: "Умные обновления и библиотека",
+          f3b: "Фоновые безопасные обновления с учётом лимитных сетей, системные уведомления Windows, свои коллекции и экспорт/импорт наборов приложений.",
+          f4t: "Сторонние каналы",
+          f4b: "Подключайте проверенные и community-каналы по HTTPS или GitHub URL с явным подтверждением для неподписанных сборок.",
+          secTitle: "Сначала проверка — потом доверие",
+          secSub:
+            "Каждый этап от загрузки каталога до запуска установщика криптографически проверен и изолирован.",
+          s1t: "Каталог с подписью Ed25519",
+          s1b: "Встроенные основной и резервный ключи с защитой от отката гарантируют целостность манифестов.",
+          s2t: "SHA-256 + Authenticode",
+          s2b: "Файлы удерживаются read-only и сверяются по SHA-256 и Windows WinVerifyTrust перед запуском.",
+          s3t: "Job Objects и безопасные архивы",
+          s3b: "Установщики запускаются без shell в Windows Job Objects; ZIP и 7z проверяются на zip-slip и лимиты.",
+        },
+      };
+
+      const prefersLight = window.matchMedia?.("(prefers-color-scheme: light)").matches;
+      if (prefersLight) document.documentElement.dataset.theme = "light";
+
+      function setLang(lang) {
+        const dict = copy[lang] || copy.en;
+        document.documentElement.lang = lang;
+        document.querySelectorAll("[data-i18n]").forEach((el) => {
+          const key = el.getAttribute("data-i18n");
+          if (dict[key]) el.textContent = dict[key];
+        });
+        document.querySelectorAll("[data-lang]").forEach((btn) => {
+          btn.setAttribute("aria-pressed", String(btn.getAttribute("data-lang") === lang));
+        });
+      }
+
+      document.querySelectorAll("[data-lang]").forEach((btn) => {
+        btn.addEventListener("click", () => setLang(btn.getAttribute("data-lang")));
+      });
+
+      document.getElementById("theme-toggle").addEventListener("click", () => {
+        const cur = document.documentElement.dataset.theme;
+        document.documentElement.dataset.theme = cur === "light" ? "dark" : "light";
+      });
+    </script>
+  </body>
+</html>

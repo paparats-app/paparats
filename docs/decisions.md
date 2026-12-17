@@ -78,6 +78,15 @@ in place, marked with the entry that replaced it.
 | [D64](#d64--divergences-from-stackmd-found-at-release) | Divergences from `STACK.md` found at release | Release | |
 | [D65](#d65--fictional-developers-in-the-demo-world) | Fictional developers in the demo world | Publication | |
 | [D66](#d66--releases-from-tags-and-the-clients-own-update) | Releases from tags and the client's own update | Publication | |
+| [D67](#d67--the-catalog-bot-and-the-paparats-appcatalog-repository) | The catalog bot and the `paparats-app/catalog` repository | 0.1.0 | |
+| [D68](#d68--release-01-the-real-app-by-default-and-nothing-made-up) | Release 0.1: the real app by default, and nothing made up | 0.1.0 | channels enabled in 0.5 (D73) |
+| [D69](#d69--checking-01-on-real-windows-smoke-installs-instead-of-a-test-apps-channel) | Checking 0.1 on real Windows: smoke installs | 0.1.1 | |
+| [D70](#d70--structured-error-codes-job-objects-rescan-and-diagnostics-02) | Structured error codes, Job Objects, rescan and diagnostics | 0.2 | |
+| [D71](#d71--auto-updates-metered-networks-toasts-and-live-settings-03) | Auto-updates, metered networks, toasts and live settings | 0.3 | |
+| [D72](#d72--7z-portable-media-variants-filters-collections-and-bundles-04) | `.7z` portable, media, variants, filters, collections and bundles | 0.4 | |
+| [D73](#d73--third-party-url-channels-trust-policy-and-starter-kit-05) | Third-party URL channels, trust policy and starter kit | 0.5 | |
+| [D74](#d74--security-governance-key-rotation-arm64-and-budgets-06) | Security governance, key rotation, ARM64 and budgets | 0.6 | |
+| [D75](#d75--100-packaging-winget-sandbox-and-landing-page-10) | 1.0.0 packaging, Winget, Sandbox and landing page | 1.0 | |
 
 ## D1 — Toolchain versions (M0)
 Tauri 2.11, React 19.1, TypeScript 6.0, Vite 8, ESLint 10, Vitest 5, react-router 8, i18next 26,
@@ -1629,3 +1638,81 @@ point at someone's site.
   `latest.json` from the updater endpoint, checks the update's minisign signature with the key
   the installed version carries, installs the update over it and reads the installed version
   back (`.github/workflows/self-update.yml`).
+
+## Towards 1.0 (0.2 – 1.0)
+
+### D70 — Structured error codes, Job Objects, rescan and diagnostics (0.2)
+- **Error codes.** `DownloadPhase::Failed` carries a typed `DownloadErrorCode` (16 variants covering
+  network, 404, HTTP, SHA-256 mismatch, Authenticode/signer errors, elevation declined, machine-wide
+  required, cancelled, busy, timeout, disk full, app running, exit code, and unknown), and
+  `DownloadPhase::Installed` carries `restartRequired` (MSI/EXE 3010 / 1641). The UI renders inline
+  localized error states with Retry on AppHeader, UpdatesRow, and LibrarySidebar (`common.downloadErrors.*`),
+  ending the "quiet failures" gap from earlier milestones.
+- **Process isolation & pre-flight safety.** `paparats-install` wraps child installer processes in
+  Windows Job Objects (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) in `sys/windows.rs`, checks free disk
+  space via `GetDiskFreeSpaceExW` before downloading/extracting, classifies sharing/lock conflicts as
+  `AppRunning`, disambiguates portable Start-menu shortcut collisions by app ID, and cleans stale
+  `.part` files on startup (`cleanup_stale_downloads`).
+- **Library Rescan, uninstall confirmation & diagnostics.** Added `install_rescan`, `ConfirmUninstallDialog`,
+  and `system_save_diagnostic_report`, which writes a redacted local report (version, OS, flags,
+  library summary, recent log tail — never uploaded) into `%LOCALAPPDATA%\com.paparats.desktop\diagnostics\`.
+
+### D71 — Auto-updates, metered networks, toasts and live settings (0.3)
+- **Zero stubbed settings.** Every toggle and setting in Settings is wired end-to-end (`stub: true`
+  removed completely). Runtime settings (`keep`, `perUser`, `shortcuts`, `location`, `portable`,
+  `proxy`) apply live via `system_apply_settings` without restarting (`HttpTransfer::set_proxy`,
+  `Fetcher::set_proxy`, `StrategyInstaller` runtime options).
+- **Safe Windows OS integrations.** Metered-network detection uses WinRT `NetworkInformation`
+  (`is_metered_network()`), native Windows Toast notifications use WinRT `ToastNotificationManager`
+  respecting `nSound`, and the portable install folder picker uses `IFileOpenDialog` (`FOS_PICKFOLDERS`).
+  Desktop shortcuts are tracked in install receipts and removed on uninstall.
+- **Background safe updates & client self-updates.** The catalog background refresh loop triggers
+  safe user-level auto-updates (`run_background_updates`: skips machine-wide packages that would
+  prompt UAC, skips when `metered` pauses on metered networks, skips when offline). `useClientUpdateCheck`
+  periodically checks for newer Paparats versions and surfaces them in Settings › About and notifications.
+
+### D72 — `.7z` portable, media, variants, filters, collections and bundles (0.4)
+- **Pure-Rust `.7z` extraction.** `InstallStrategy::Portable7z` uses `sevenz-rust2` (`0.20`, MSRV
+  compatible with Rust 1.88, pure Rust) behind the same staged extraction and zip-slip/symlink/limit
+  guards as `.zip` (`archive::extract_7z`).
+- **Media, history & architecture variants.** `App.screenshots`, `AppSource.prerelease`,
+  `AppSource.history` (last 10 releases recorded in `lock.json`), and `Package.variants` (`arch` +
+  `Package::select_for(host_arch, prefer_portable)`) travel from `catalog-bot` through `paparats-core`
+  to the UI. `catalog-bot check-urls <dir>` verifies catalog release URLs in CI.
+- **Speed/ETA, filters, collections & bundles.** `HttpTransfer` reports live `speedMbS` and `etaSecs`
+  (keeping simulated download cadence unchanged). Browse adds **Installed**, **No admin required**, and
+  **Rising** filters. Library adds SQLite-backed custom collections CRUD (`CollectionDialog`) and
+  one-click JSON App Bundle export/import (`BundleDialog`).
+
+### D73 — Third-party URL channels, trust policy and starter kit (0.5)
+- **Third-party channel lookup.** `RemoteCatalog::probe_channel_url` expands direct HTTPS URLs,
+  `owner.github.io/repo`, and `github.com/owner/repo` without mutating the shared allowlist during
+  probing, clamps every third-party descriptor to `TrustLevel::Community`, strips third-party keys,
+  rejects the reserved `"paparats"` id, and persists custom channels in SQLite migration 3
+  (`custom_channels`). `platform.features.channels` is enabled by default in the real desktop client.
+- **Explicit unsigned consent.** Replaced `StrictTrust` with `CatalogTrustSource`, consulting
+  SQLite `unsigned_approvals` for `Community` packages only (pinned to exact `app_id`, `channel_id`,
+  `version`, and `sha256`). Official/Verified rules remain unchanged. On `DownloadErrorCode::Unsigned`
+  from a community channel, `AppHeader` offers **Allow unsigned** → `ConfirmUnsignedDialog`.
+- **Starter kit & zero-server Ideas bridge.** `catalog-bot init-channel <dir>` scaffolds a ready-to-publish
+  channel repository (`docs/creating-a-channel.md`). When hosted Ideas are disabled (`!features.ideas`),
+  Settings › About shows a **Suggest an app** link to `paparats-app/catalog/issues/new/choose`.
+
+### D74 — Security governance, key rotation, ARM64 and budgets (0.6)
+- **Governance & key rotation.** Added `SECURITY.md`, `.github/CODEOWNERS`, `docs/key-rotation.md`,
+  and `docs/code-signing.md`. Added `official_key_rotation_from_primary_to_backup_and_revocation` in
+  `paparats-catalog/tests/remote.rs` proving seamless primary → backup cutover and primary revocation.
+- **CI audit & Windows ARM64.** Added an `audit` job (`pnpm audit --prod --audit-level=high` +
+  `rustsec/audit-check@v2`) in `ci.yml`. Upgraded `release.yml` and `scripts/release-manifest.mjs`
+  to build and combine both `windows-x86_64` and `windows-aarch64` installers + `.sig` into one
+  `latest.json` and `SHA256SUMS`, with `PAPARATS_REQUIRE_SIGNING` controlled via repo variable.
+- **Performance budgets harness.** Added `loopback_throughput_meets_budget` in `paparats-download/tests/http.rs`
+  (≥ 500 Mbps in release mode across 2 concurrent SHA-256-verified streams) and `scripts/bench-budgets.mjs`
+  measuring installer size, JS chunk size, cold launch, idle RAM, and throughput.
+
+### D75 — 1.0.0 packaging, Winget, Sandbox and landing page (1.0)
+- **Winget & Sandbox.** Added `packaging/winget/` schema 1.10.0 manifests plus
+  `scripts/winget-manifests.mjs` (multi-arch generator). Extended `scripts/sandbox-check.ps1` with
+  `-Installer` for local RC testing, `paparats://` URI scheme verification, and clean startup log check.
+- **Landing page & 1.0.0 bump.** Added a lightweight, zero-dependency trilingual dark/light landing
+  page (`docs/site/index.html`) ready for GitHub Pages and bumped all workspace manifests to `1.0.0`.

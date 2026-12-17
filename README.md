@@ -31,17 +31,26 @@ recorded in `docs/decisions.md` (with an index at the top).
 
 ## Install
 
-1. Download `Paparats_<version>_x64-setup.exe` from the
-   [latest release](https://github.com/paparats-app/paparats/releases/latest) (Windows 10 or 11,
-   x64). `SHA256SUMS` next to it lists the file's hash.
-2. Run it. It installs for the current user, without administrator rights. The installer is not
-   code-signed yet, so Windows SmartScreen may warn: choose **More info** → **Run anyway**.
-3. Paparats updates itself: Settings › About › Check for updates offers each new release, and the
-   update is verified against the key built into the app.
+1. **Winget:**
+   ```powershell
+   winget install Paparats.Paparats
+   ```
+   *(Manifest templates live in `packaging/winget/` and are generated per release via
+   `scripts/winget-manifests.mjs`.)*
+2. **Direct installer:** Download `Paparats_<version>_x64-setup.exe` (or `_arm64-setup.exe` on
+   Windows ARM64) from the
+   [latest release](https://github.com/paparats-app/paparats/releases/latest) (Windows 10 1809+ or
+   Windows 11). `SHA256SUMS` next to it lists every asset's hash.
+3. Run it. It installs for the current user, without administrator rights. Until a production code
+   signing certificate is configured (see [docs/code-signing.md](docs/code-signing.md)), Windows
+   SmartScreen may warn: choose **More info** → **Run anyway**.
+4. Paparats updates itself: Settings › About › Check for updates (and periodic background checks)
+   offer each new release, verified against the minisign key built into the app.
 
 Uninstall it in Windows Settings › Apps. `Paparats.exe --demo` opens the demo world of the design
 instead of the real catalog. What the app sends over the network is listed in
-[PRIVACY.md](PRIVACY.md): requests to GitHub only.
+[PRIVACY.md](PRIVACY.md). Security policy and vulnerability reporting are in
+[SECURITY.md](SECURITY.md).
 
 ## Quick start
 
@@ -165,6 +174,8 @@ Helper scripts (Node, no dependencies beyond the workspace):
 | Script | What it does |
 | --- | --- |
 | `node scripts/sign-manifest.mjs …` | Signs a catalog/channel manifest with a development key ([Real strategies](#real-strategies)) |
+| `node scripts/bench-budgets.mjs` | Measures and verifies `STACK.md` budgets (installer size, JS chunks, cold start, idle RAM, loopback Mbps) |
+| `node scripts/winget-manifests.mjs …` | Generates schema 1.10.0 Winget manifests (x64 + arm64) for `microsoft/winget-pkgs` |
 | `node scripts/port-fixtures.mjs` | Re-ports `fixtures/*.json` from `design_handoff_paparats_store/paparats-proto-data.js`. Idempotent: on an unchanged handoff it rewrites identical files. |
 | `node scripts/i18n-keymap.mjs` | Rewrites `apps/desktop/src/i18n/keymap.json` (prototype key → i18n key); only needed when the prototype changes |
 | `apps/desktop/src-tauri/scripts/sign-windows.mjs` | The code-signing hook `pnpm tauri build` calls ([Code signing](#code-signing)) |
@@ -579,21 +590,17 @@ without developer mode.
 
 ## Known limitations
 
-The complete, current list is in `docs/progress.md`: each milestone's "Known gaps" and the
-Release entry. The reasons are in `docs/decisions.md`. The main ones:
+The complete history is in [docs/progress.md](docs/progress.md), and architectural decisions live in
+[docs/decisions.md](docs/decisions.md) (D1–D75). Remaining external/environmental notes at 1.0.0:
 
-- **Installers are author-signed or nothing.** Local builds of Paparats itself are not
-  code-signed, so Windows SmartScreen warns about the installer.
-- **No server APIs.** Pro, the account, Ideas, channels and reviews exist only in the demo world
-  (`--demo`); the real catalog turns them off (D68). Problem reports go to the app's GitHub
-  issues.
-- **Failures are quiet.** The handoff has no copy for a failed download or similar action, so
-  these return without a message (D8, D36, D38–D45).
-- **Settings that do nothing yet** (D64) are listed only in Developer mode: automatic updates,
-  metered networks, notifications, install location, shortcuts and the rest. "Check for updates"
-  works: it is how often the catalog refreshes in the background.
-- **Not exercised on this machine.** Real MSI/EXE/MSIX installs are covered by the `#[ignore]`d
-  tests and by the catalog's smoke installs on a GitHub runner.
+- **Code signing credentials.** The signing hook (`sign-windows.mjs`) and release enforcement
+  (`PAPARATS_REQUIRE_SIGNING=1`) are wired, but local builds without a certificate stay unsigned
+  until production signing secrets are added to the GitHub `release` environment (see
+  [docs/code-signing.md](docs/code-signing.md)).
+- **Zero-server default.** Pro, accounts, hosted Ideas, and reviews require a backend service and
+  remain demo-only (`--demo`); in real mode, third-party HTTPS/GitHub channels work locally
+  ([docs/creating-a-channel.md](docs/creating-a-channel.md)), app suggestions link to GitHub
+  Issues, and problem reports route to each project's repository.
 - **Rendering.** Russian Cyrillic renders ≈ 2–3 % narrower than in the prototype (bundled
   `@fontsource/onest` versus the prototype's Google Fonts build).
 - **Developer build quirk.** Tray › Quit under `pnpm tauri dev` ends the CLI with

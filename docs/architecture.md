@@ -14,7 +14,9 @@ apps/desktop/src/
                            Sidebar, TopBar, WindowControls, OfflineBanner, NavigationSkeleton,
                            ToastHost, DialogHost, documentSettings (theme/motion/locale → <html>);
                            app/dialogs/ holds the dialogs DialogHost renders (PlanDialog, ReportDialog,
-                           AddChannelDialog, TrustConfirmDialog, SuggestIdeaDialog, ReleaseIdeaDialog)
+                           AddChannelDialog, TrustConfirmDialog, SuggestIdeaDialog, ReleaseIdeaDialog,
+                           ConfirmUninstallDialog, ConfirmUnsignedDialog, ProxyDialog, CollectionDialog,
+                           BundleDialog)
   screens/<name>/          one folder per screen, public API = index.ts (`<Name>Screen`)
                            home browse categories updates library ideas idea subscription settings
                            profile app channel search dev first-launch
@@ -110,14 +112,17 @@ Read hooks: `useCatalog()`, `usePlatform()`, `useLibrary()`, `useChannels()`,
 `useSubscriptions()`, `useIdeas()`, `useAccount()` — each returns the TanStack `UseQueryResult`.
 
 Mutation hooks (each returns an object of async functions that write the result into the cache):
-`useLibraryActions()` {setFavorite, uninstall, open, openInstallFolder} ·
-`useChannelActions()` {subscribe, unsubscribe, setPaused, acknowledgeStale, sync, report, lookup} ·
+`useLibraryActions()` {setFavorite, rescan, uninstall, open, openInstallFolder, createCollection,
+renameCollection, deleteCollection, setCollectionApps} ·
+`useChannelActions()` {subscribe, unsubscribe, setPaused, acknowledgeStale, sync, report, lookup,
+approveUnsigned} ·
 `useIdeaActions()` {vote, propose, comment, take, release, dismissReleaseNote} ·
 `useAccountActions()` {updateProfile, removeDevice, setTwoFactor, purchase, cancelPlan,
 claimIdeaBonus, signIn, signOut}.
 
 One-off service calls with nothing to cache (`queries/system.ts`): `useSystemActions()`
-{checkForAppUpdate, openExternal, copyToClipboard, setAutostart} · `useSettingsActions()`
+{checkForAppUpdate, installAppUpdate, openExternal, copyToClipboard, setAutostart,
+saveDiagnosticReport, applyRuntimeSettings, isMetered, pickFolder, notify} · `useSettingsActions()`
 {clearSearchHistory} (the settings themselves go through `useSettingsStore`).
 
 ## 5. Stores (`stores/`, Zustand)
@@ -138,7 +143,9 @@ One-off service calls with nothing to cache (`queries/system.ts`): `useSystemAct
 
 `DialogState` = `{kind:'plan', plan:'monthly'|'yearly'}` · `{kind:'addChannel'}` ·
 `{kind:'trustConfirm', channelId}` · `{kind:'report', target: ReportTarget}` ·
-`{kind:'suggestIdea', appId?}` · `{kind:'releaseIdea', ideaId}`.
+`{kind:'suggestIdea', appId?}` · `{kind:'releaseIdea', ideaId}` ·
+`{kind:'confirmUninstall', appId}` · `{kind:'confirmUnsigned', appId, channelId}` ·
+`{kind:'proxy'}` · `{kind:'collection', collectionId?}` · `{kind:'bundle'}`.
 
 ## 6. Derived hooks (`hooks/`) and domain functions (`domain/`)
 
@@ -398,7 +405,7 @@ tells what runs.
 | `catalog` | `EmbeddedCatalog` (fixtures) | `RemoteCatalog`: Ed25519-signed envelopes from the CDN, cached in SQLite (`manifest_cache`) | `paparats-catalog` (`CatalogBackend`, `envelope`, `remote/`) · D54 |
 | — (with `catalog`) | `SimulatedTransfer` | `HttpTransfer` for packages of the source channel's manifest (`RoutedTransfer`) | `paparats-download` · D54 |
 | `inventory` | `StoredInventory` (local DB) | `RegistryInventory`: Uninstall keys, MSIX packages, portable folder, catalog detection rules; the DB is its journal | `paparats-inventory` · D53 |
-| `install` | `SimulatedInstaller` | `StrategyInstaller`: MSI, EXE silent, MSIX, portable ZIP; SHA-256 + Authenticode (`policy`), receipts | `paparats-install` · D55 |
+| `install` | `SimulatedInstaller` | `StrategyInstaller`: MSI, EXE silent, MSIX, portable ZIP/`.7z`/EXE; SHA-256 + Authenticode (`CatalogTrustSource`), Job Objects, receipts | `paparats-install` · D55, D70–D73 |
 | `account` | `Auth::Simulated` (`AccountStore::sign_in`) | `Auth::Real(OAuthAccount)`: OAuth 2 PKCE in the browser, tokens in the Credential Manager | `paparats-account` (`auth/`) · D56 |
 
 - Every trait keeps its M6 shape: `CatalogSource`, `Inventory` (+ `set_catalog`, `refresh`,

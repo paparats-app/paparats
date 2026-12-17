@@ -866,3 +866,61 @@ of Paparats itself is not code-signed.
   0.0.1 → 0.1.1 and 0.1.0 → 0.1.1 pass (the update offered, its signature verified with the
   older release's key, installed over it, the new version read back).
 
+## 0.2 — Errors, Process Isolation, Rescan & Diagnostics (D70)
+
+- Structured `DownloadErrorCode` (16 variants) and `restartRequired` on `DownloadPhase`; inline
+  localized error states + Retry in `AppHeader`, `UpdatesRow`, and `LibrarySidebar`.
+- Windows Job Objects (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) for installer child-process cleanup,
+  pre-flight `GetDiskFreeSpaceExW` disk checks, `AppRunning` sharing-violation classification,
+  portable shortcut disambiguation, and startup `.part` cleanup (`cleanup_stale_downloads`).
+- `install_rescan` + Library Rescan button, `ConfirmUninstallDialog`, and redacted local diagnostic
+  report (`system_save_diagnostic_report`).
+
+## 0.3 — Auto-Updates, Metered Networks, Notifications & Live Settings (D71)
+
+- All settings wired end-to-end (zero `stub: true` rows remaining): live `RuntimeSettings`
+  (`system_apply_settings`), live HTTP proxy (`ProxyDialog` + `set_proxy`), custom portable root,
+  Desktop shortcuts with receipt cleanup, native `IFileOpenDialog` folder picker, WinRT metered
+  network detection, and native Windows Toast notifications.
+- Safe background auto-updates (`run_background_updates`) respecting metered networks and UAC
+  safety, periodic Paparats client self-update check (`useClientUpdateCheck`), `UpdatesAside`
+  unhidden, `HomeScreen` honoring recommendations, `openAfter` and `nUpdates` wired.
+
+## 0.4 — `.7z` Portable, Media, Variants, Filters, Collections & Bundles (D72)
+
+- Pure-Rust `.7z` portable installer (`sevenz-rust2`, `InstallStrategy::Portable7z`) with full
+  zip-slip/symlink/size guards.
+- Real app screenshots, `prerelease` badge, real release history (`lock.json` last 10 releases),
+  multi-arch/portable `Package.variants` (`Package::select_for`), and `catalog-bot check-urls`.
+- Live transfer speed (`speedMbS`) & ETA (`etaSecs`), Browse filters (**Installed**, **No admin
+  required**, **Rising**), SQLite user Library Collections CRUD (`CollectionDialog`), and JSON
+  App Bundle export/import (`BundleDialog`).
+
+## 0.5 — Third-Party Channels, Trust Policy & Community Bridge (D73)
+
+- SQLite migration 3 (`custom_channels`, `unsigned_approvals`); direct HTTPS & GitHub URL channel
+  probing clamped to `TrustLevel::Community`; `platform.features.channels = true` in real mode.
+- `CatalogTrustSource` replacing `StrictTrust`: per-version/hash unsigned approval for community
+  channels only + `ConfirmUnsignedDialog` + `AppHeader` **Allow unsigned** action.
+- `catalog-bot init-channel <dir>` starter kit, `docs/creating-a-channel.md`, and zero-server
+  **Suggest an app** GitHub bridge in Settings › About when `!features.ideas`.
+
+## 0.6 — Security Governance, Key Rotation, ARM64 & Budgets (D74)
+
+- `SECURITY.md`, `.github/CODEOWNERS`, `docs/key-rotation.md`, `docs/code-signing.md`.
+- Automated primary → backup official key rotation + revocation integration test in
+  `paparats-catalog/tests/remote.rs`.
+- CI dependency security audit (`pnpm audit` + `rustsec/audit-check@v2`), multi-arch Windows
+  `x86_64` + `aarch64` release pipeline (`release.yml` + `scripts/release-manifest.mjs`),
+  loopback throughput test (`loopback_throughput_meets_budget`), and `scripts/bench-budgets.mjs`.
+
+## 1.0.0 — Production Packaging, Docs & Verification (D75)
+
+- Winget 1.10.0 manifest templates (`packaging/winget/`) and generator (`scripts/winget-manifests.mjs`);
+  extended `scripts/sandbox-check.ps1` (`-Installer`, `paparats://` scheme + startup log check).
+- Trilingual dark/light static landing page (`docs/site/index.html`) and comprehensive release
+  notes (`docs/releases/v1.0.0.md`).
+- Workspace bumped to `1.0.0` across all crates, `package.json`, and `tauri.conf.json`.
+- **Verification & Measured Budgets (1.0.0):** _(recorded in Step 8 after release build & benchmark)_
+
+

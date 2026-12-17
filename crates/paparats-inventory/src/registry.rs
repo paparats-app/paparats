@@ -258,6 +258,7 @@ impl Found {
 /// The inventory of this PC from the registry and MSIX packages. See the module docs.
 pub struct RegistryInventory {
     sources: Sources,
+    extra_portable_root: RwLock<Option<PathBuf>>,
     journal: Arc<dyn Inventory>,
     rules: RwLock<DetectionRules>,
     today: Today,
@@ -288,6 +289,7 @@ impl RegistryInventory {
     pub fn new(apps: &[App], journal: Arc<dyn Inventory>, sources: Sources) -> Self {
         Self {
             sources,
+            extra_portable_root: RwLock::new(None),
             journal,
             rules: RwLock::new(compile_rules(apps)),
             today: Arc::new(|| Local::now().date_naive()),
@@ -411,7 +413,17 @@ impl RegistryInventory {
                 program: None,
             });
         }
-        if let Some(root) = &self.sources.portable_root {
+        let mut portable_roots: Vec<PathBuf> = self.sources.portable_root.iter().cloned().collect();
+        if let Some(extra) = self
+            .extra_portable_root
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            && !portable_roots.contains(&extra)
+        {
+            portable_roots.push(extra);
+        }
+        for root in &portable_roots {
             let probe = self.sources.probe.as_ref();
             for app_id in probe.subfolders(root) {
                 let Some(index) = rules.index_of(&app_id) else {
@@ -565,6 +577,18 @@ impl Inventory for RegistryInventory {
 
     fn refresh(&self) {
         self.invalidate();
+    }
+
+    fn set_extra_portable_root(&self, root: Option<PathBuf>) {
+        let mut guard = self
+            .extra_portable_root
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        if *guard != root {
+            *guard = root;
+            drop(guard);
+            self.invalidate();
+        }
     }
 
     fn locate(&self, app_id: &str) -> Result<Vec<Detected>, InventoryError> {

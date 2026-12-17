@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useServices } from "@/services/registry";
-import type { SelfUpdateCheck } from "@/services/types";
+import type { RuntimeSettings, SelfUpdateCheck } from "@/services/types";
 
 /** SystemService actions for screens (nothing to cache: each call is a one-off). */
 export interface SystemActions {
@@ -15,6 +15,10 @@ export interface SystemActions {
   setAutostart(enabled: boolean): Promise<void>;
   /** Saves a redacted local diagnostic report and returns its path. */
   saveDiagnosticReport(): Promise<string>;
+  /** Applies runtime settings (keep downloads, install target, custom folder, proxy) live in the core. */
+  applyRuntimeSettings(settings: RuntimeSettings): Promise<void>;
+  /** Opens the native folder picker (`null` when cancelled). */
+  pickFolder(initial?: string): Promise<string | null>;
 }
 
 export function useSystemActions(): SystemActions {
@@ -27,6 +31,8 @@ export function useSystemActions(): SystemActions {
       copyToClipboard: (text) => system.copyToClipboard(text),
       setAutostart: (enabled) => system.setAutostart(enabled),
       saveDiagnosticReport: () => system.saveDiagnosticReport(),
+      applyRuntimeSettings: (settings) => system.applyRuntimeSettings(settings),
+      pickFolder: (initial) => system.pickFolder(initial),
     }),
     [system],
   );

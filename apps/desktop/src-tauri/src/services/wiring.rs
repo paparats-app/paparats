@@ -47,6 +47,8 @@ pub struct Strategies {
     pub inventory: Arc<dyn Inventory>,
     pub installer: Arc<dyn Installer>,
     pub transfer: Arc<dyn Transfer>,
+    /// Live handle to the real HTTP transfer so runtime proxy changes apply without restart.
+    pub http_transfer: Option<HttpTransfer>,
     pub auth: Auth,
     pub browser: Arc<dyn Browser>,
     /// Where "Open" looks for an app's Start-menu shortcut: this user's folders with the real
@@ -86,6 +88,7 @@ impl Strategies {
             ))),
             installer,
             transfer,
+            http_transfer: None,
             auth: Auth::Simulated,
             browser: Arc::new(NoBrowser),
             folders: KnownFolders::default(),
@@ -151,6 +154,7 @@ impl Strategies {
             },
             None => None,
         };
+        let http_transfer = http.clone();
         let transfer: Arc<dyn Transfer> = Arc::new(RoutedTransfer {
             simulated: Arc::new(SimulatedTransfer::new()),
             http,
@@ -171,6 +175,7 @@ impl Strategies {
             inventory,
             installer,
             transfer,
+            http_transfer,
             auth,
             browser,
             folders: if flags.inventory {

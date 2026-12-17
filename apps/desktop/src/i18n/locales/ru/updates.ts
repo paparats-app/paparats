@@ -22,4 +22,6 @@ export const updates: LocaleCatalog<typeof En> = {
   allUpdated: "Все обновления установлены",
   updatedNow: "Только что обновлено",
   cancelAll: "Отменить всё",
+  updatedToastTitle: "Приложение обновлено",
+  updatedToastBody: "{{app}} обновлено до версии {{version}}.",
 };

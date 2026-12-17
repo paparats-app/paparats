@@ -102,8 +102,7 @@ describe("UpdatesScreen", () => {
     expect(within(row("Obsidian")).getByText("New editor improvements")).toBeInTheDocument();
     expect(within(row("ShareX")).queryByText("What’s new")).toBeNull();
 
-    // Automatic updates do nothing yet: the switch is a Developer mode row (D68).
-    expect(screen.queryByRole("switch", { name: "Automatic updates" })).toBeNull();
+    expect(screen.getByRole("switch", { name: "Automatic updates" })).toBeChecked();
     expect(screen.getByRole("button", { name: /^Update settings/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Update history/ })).toHaveAttribute(
       "aria-expanded",

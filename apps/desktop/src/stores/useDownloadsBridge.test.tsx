@@ -171,3 +171,34 @@ it("toasts a localised message when a download fails or requires a restart", asy
   unmount();
   services.dispose();
 });
+
+it("opens single installed apps when openAfter is on and notifies on updates", async () => {
+  const services = createTestServices();
+  const open = vi.spyOn(services.install, "open");
+  const notify = vi.spyOn(services.system, "notify");
+  const apply = vi.spyOn(services.system, "applyRuntimeSettings");
+  const { unmount } = renderWithServices(() => useDownloadsBridge(), services);
+  await flush();
+
+  act(() => {
+    useSettingsStore.setState((s) => ({
+      hydrated: true,
+      settings: { ...s.settings, openAfter: true, nUpdates: true, nSound: true, keep: true },
+    }));
+  });
+  await flush();
+  expect(apply).toHaveBeenLastCalledWith(expect.objectContaining({ keep: true }));
+
+  await act(() =>
+    store().enqueue([{ appId: "files", version: "3.9.4", sizeMb: 20, kind: "install" }]),
+  );
+  await flush(INSTALL_MS);
+  expect(open).toHaveBeenCalledWith("files");
+
+  await act(() => store().enqueue([update("vlc", "3.0.21", 40)]));
+  await flush(INSTALL_MS);
+  expect(notify).toHaveBeenCalledWith("App updated", expect.stringContaining("3.0.21"), true);
+
+  unmount();
+  services.dispose();
+});

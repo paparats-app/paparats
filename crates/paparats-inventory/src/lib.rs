@@ -65,6 +65,10 @@ pub trait Inventory: Send + Sync {
     /// installed something outside Paparats). A no-op for the stored inventory.
     fn refresh(&self) {}
 
+    /// Sets an extra portable apps root folder (Settings › Downloads › Install location) to scan
+    /// alongside `%LOCALAPPDATA%\Paparats\apps`. A no-op for the stored inventory.
+    fn set_extra_portable_root(&self, _root: Option<std::path::PathBuf>) {}
+
     /// Where the app was found on this PC — Uninstall entries (with the uninstall commands
     /// Windows keeps), MSIX packages, Paparats' portable folder. Empty for the stored inventory,
     /// which only knows what it recorded.
@@ -102,6 +106,10 @@ impl<T: Inventory + ?Sized> Inventory for Arc<T> {
 
     fn refresh(&self) {
         (**self).refresh();
+    }
+
+    fn set_extra_portable_root(&self, root: Option<std::path::PathBuf>) {
+        (**self).set_extra_portable_root(root);
     }
 
     fn locate(&self, app_id: &str) -> Result<Vec<Detected>, InventoryError> {

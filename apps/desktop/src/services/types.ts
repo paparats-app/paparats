@@ -52,6 +52,7 @@ export type {
   ReportReceipt,
   ReportTarget,
   Review,
+  RuntimeSettings,
   SelfUpdateCheck,
   Settings,
   Subscription,

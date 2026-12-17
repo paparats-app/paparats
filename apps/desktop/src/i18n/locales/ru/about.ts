@@ -9,6 +9,8 @@ export const about: LocaleCatalog<typeof En> = {
   installUpdate: "Установить версию {{version}}",
   installing: "Установка…",
   updateFailed: "Не удалось установить обновление. Попробуйте позже.",
+  updateReadyTitle: "Обновление Paparats готово",
+  updateReadyBody: "Версия Paparats {{version}} готова к установке в Настройки › О программе.",
   aboutBody1: "Paparats — отобранный каталог современных инструментов и утилит.",
   aboutBody2: "Мы верим в полезное ПО, приватность и более открытую экосистему.",
   website: "Исходный код",

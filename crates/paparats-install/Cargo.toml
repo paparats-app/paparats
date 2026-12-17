@@ -28,9 +28,12 @@ zip = { workspace = true, features = ["deflate-flate2-zlib-rs", "deflate64"] }
 # MSIX deployment (PackageManager). Every `unsafe` call lives in `src/sys/windows.rs`.
 windows = { workspace = true, features = [
     "ApplicationModel",
+    "Data_Xml_Dom",
     "Foundation",
     "Foundation_Collections",
     "Management_Deployment",
+    "Networking_Connectivity",
+    "UI_Notifications",
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Cryptography",

@@ -58,9 +58,10 @@ pub struct HttpTransferConfig {
 
 #[derive(Debug, Clone)]
 pub struct HttpTransfer {
-    client: Client,
+    client: Arc<RwLock<Client>>,
     work_dir: PathBuf,
     allowlist: Arc<RwLock<Allowlist>>,
+    use_env_proxy: bool,
 }
 
 enum Fetch {
@@ -188,8 +189,12 @@ impl Reporter<'_> {
 }
 
 impl HttpTransfer {
-    pub fn new(config: HttpTransferConfig) -> Result<Self, DownloadError> {
-        let policy_list = Arc::clone(&config.allowlist);
+    fn build_client(
+        allowlist: &Arc<RwLock<Allowlist>>,
+        use_env_proxy: bool,
+        proxy_url: Option<&str>,
+    ) -> Result<Client, DownloadError> {
+        let policy_list = Arc::clone(allowlist);
         let policy = redirect::Policy::custom(move |attempt| {
             if attempt.previous().len() >= 5 {
                 attempt.error("too many redirects")
@@ -204,14 +209,39 @@ impl HttpTransfer {
             .user_agent(concat!("Paparats/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(20))
             .read_timeout(Duration::from_secs(60));
-        if !config.use_env_proxy {
-            builder = builder.no_proxy();
+        match proxy_url.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(url) => {
+                let proxy = reqwest::Proxy::all(url)
+                    .map_err(|e| DownloadError::InvalidUrl(format!("proxy: {e}")))?;
+                builder = builder.proxy(proxy);
+            }
+            None if !use_env_proxy => {
+                builder = builder.no_proxy();
+            }
+            None => {}
         }
+        Ok(builder.build()?)
+    }
+
+    pub fn new(config: HttpTransferConfig) -> Result<Self, DownloadError> {
+        let client = Self::build_client(&config.allowlist, config.use_env_proxy, None)?;
         Ok(Self {
-            client: builder.build()?,
+            client: Arc::new(RwLock::new(client)),
             work_dir: config.work_dir,
             allowlist: config.allowlist,
+            use_env_proxy: config.use_env_proxy,
         })
+    }
+
+    /// Applies an HTTP/HTTPS/SOCKS proxy to future downloads (`None` or empty = default).
+    pub fn set_proxy(&self, proxy: Option<&str>) -> Result<(), DownloadError> {
+        let client = Self::build_client(&self.allowlist, self.use_env_proxy, proxy)?;
+        let mut guard = self
+            .client
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *guard = client;
+        Ok(())
     }
 
     /// Where the partial download of `job` lives.
@@ -320,7 +350,12 @@ impl HttpTransfer {
         part: &Path,
         reporter: &mut Reporter<'_>,
     ) -> Result<Fetch, DownloadError> {
-        let mut request = self.client.get(url.clone());
+        let client = self
+            .client
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let mut request = client.get(url.clone());
         if offset > 0 {
             request = request.header(RANGE, format!("bytes={offset}-"));
         }

@@ -275,6 +275,42 @@ describe("tauri adapters: commands", () => {
       "system_save_diagnostic_report",
       {},
     ],
+    [
+      "system.applyRuntimeSettings",
+      (s) =>
+        s.system.applyRuntimeSettings({
+          keep: true,
+          perUser: true,
+          shortcuts: false,
+          location: "C:\\Program Files\\Paparats",
+          portable: false,
+          proxy: "",
+        }),
+      "system_apply_settings",
+      {
+        settings: {
+          keep: true,
+          perUser: true,
+          shortcuts: false,
+          location: "C:\\Program Files\\Paparats",
+          portable: false,
+          proxy: "",
+        },
+      },
+    ],
+    ["system.isMetered", (s) => s.system.isMetered(), "system_is_metered", {}],
+    [
+      "system.pickFolder",
+      (s) => s.system.pickFolder("C:\\Apps"),
+      "system_pick_folder",
+      { initial: "C:\\Apps" },
+    ],
+    [
+      "system.notify",
+      (s) => s.system.notify("Title", "Body", false),
+      "system_notify",
+      { title: "Title", body: "Body", sound: false },
+    ],
   ];
 
   const table = routes.map(([method, call, cmd, args]) => [method, cmd, args, call] as const);

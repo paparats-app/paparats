@@ -16,4 +16,6 @@ export const updates = {
   allUpdated: "All updates installed",
   updatedNow: "Updated just now",
   cancelAll: "Cancel all",
+  updatedToastTitle: "App updated",
+  updatedToastBody: "{{app}} was updated to {{version}}.",
 } as const;

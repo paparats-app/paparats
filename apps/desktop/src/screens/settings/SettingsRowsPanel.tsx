@@ -11,6 +11,7 @@ import {
 import { LANGUAGES } from "@/i18n/languages";
 import { useAccount, useAccountActions, useSettingsActions, useSystemActions } from "@/queries";
 import type { Settings, UpdateSchedule } from "@/services/types";
+import { useDialogStore } from "@/stores/useDialogStore";
 import { useFirstLaunchStore } from "@/stores/useFirstLaunchStore";
 import { useSettingsStore } from "@/stores/useSettingsStore";
 import { useUiStore } from "@/stores/useUiStore";
@@ -79,7 +80,10 @@ function ConnectedRow({ row, settings }: ConnectedRowProps) {
 
   if (!isRowCopyId(i18n, row.id)) return null;
   const id: RowCopyId = row.id;
-  const hint = hasHint(i18n, id) ? t(`settings.rows.${id}.hint`) : undefined;
+  let hint: string | undefined = hasHint(i18n, id) ? t(`settings.rows.${id}.hint`) : undefined;
+  if (id === "proxy" && settings.proxy) {
+    hint = settings.proxy;
+  }
   let actionLabel: string = hasAction(i18n, id) ? t(`settings.rows.${id}.action`) : "";
   let title: string = t(`settings.rows.${id}.title`, { email: "" });
   // Signed out, the row offers Sign in: the first launch's Account step (D61).
@@ -175,9 +179,23 @@ function ConnectedRow({ row, settings }: ConnectedRowProps) {
       }
       return null;
     case "path":
-      // "Change…" has no handler in the prototype (line 781): there is no folder picker yet.
       return (
-        <SettingsRow type="path" title={title} value={settings.location} onChange={() => {}} />
+        <SettingsRow
+          type="path"
+          title={title}
+          value={settings.location}
+          onChange={() => {
+            system
+              .pickFolder(settings.location)
+              .then((picked) => {
+                if (picked && picked !== settings.location) {
+                  void update({ location: picked });
+                  notify(t("settings.locationUpdated"));
+                }
+              })
+              .catch(() => undefined);
+          }}
+        />
       );
     case "action": {
       let onAction = () => {};
@@ -224,7 +242,9 @@ function ConnectedRow({ row, settings }: ConnectedRowProps) {
         case "replayFirstLaunch":
           onAction = () => useFirstLaunchStore.getState().replay();
           break;
-        // configureProxy: the prototype's handler does nothing (`run = () => {}`).
+        case "configureProxy":
+          onAction = () => useDialogStore.getState().open({ kind: "proxy" });
+          break;
         default:
           break;
       }

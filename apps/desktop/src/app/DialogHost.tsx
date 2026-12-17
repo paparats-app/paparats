@@ -2,6 +2,7 @@ import { useDialogStore, type DialogState } from "@/stores/useDialogStore";
 import { AddChannelDialog } from "./dialogs/AddChannelDialog";
 import { ConfirmUninstallDialog } from "./dialogs/ConfirmUninstallDialog";
 import { PlanDialog } from "./dialogs/PlanDialog";
+import { ProxyDialog } from "./dialogs/ProxyDialog";
 import { ReleaseIdeaDialog } from "./dialogs/ReleaseIdeaDialog";
 import { ReportDialog } from "./dialogs/ReportDialog";
 import { SuggestIdeaDialog } from "./dialogs/SuggestIdeaDialog";
@@ -33,5 +34,7 @@ function renderDialog(dialog: DialogState) {
       return <SuggestIdeaDialog appId={dialog.appId} />;
     case "confirmUninstall":
       return <ConfirmUninstallDialog appId={dialog.appId} />;
+    case "proxy":
+      return <ProxyDialog />;
   }
 }

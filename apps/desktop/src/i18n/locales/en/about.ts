@@ -6,6 +6,8 @@ export const about = {
   installUpdate: "Install version {{version}}",
   installing: "Installing…",
   updateFailed: "Couldn’t install the update. Try again later.",
+  updateReadyTitle: "Paparats update ready",
+  updateReadyBody: "Paparats {{version}} is ready to install in Settings › About.",
   aboutBody1: "Paparats is a curated app store for modern tools and utilities.",
   aboutBody2: "We believe in useful software, privacy, and a more open ecosystem.",
   website: "Source code",

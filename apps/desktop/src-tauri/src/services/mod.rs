@@ -14,15 +14,17 @@ mod install;
 mod system;
 pub mod wiring;
 
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use paparats_account::{AccountStore, Auth};
 use paparats_catalog::{CatalogBackend, CatalogSource, rules};
 use paparats_core::{Account, ChannelInfo, IsoDate, TrustLevel, dates};
-use paparats_download::{Clock, DownloadEngine, EngineConfig};
+use paparats_download::{Clock, DownloadEngine, EngineConfig, HttpTransfer};
 use paparats_install::Installer;
 use paparats_inventory::{Inventory, InventoryError};
 use paparats_storage::Storage;
@@ -72,6 +74,8 @@ pub struct AppState {
     sign_ins: broadcast::Sender<SignInResult>,
     installer: Arc<dyn Installer>,
     engine: DownloadEngine,
+    http_transfer: Option<HttpTransfer>,
+    prefer_portable: AtomicBool,
     clock: Clock,
     folders: paparats_inventory::KnownFolders,
     diagnostics: Option<DiagnosticPaths>,
@@ -122,6 +126,7 @@ impl AppState {
             inventory,
             installer,
             transfer,
+            http_transfer,
             auth,
             browser,
             folders,
@@ -162,10 +167,20 @@ impl AppState {
             sign_ins,
             installer,
             engine,
+            http_transfer,
+            prefer_portable: AtomicBool::new(false),
             clock,
             folders,
             diagnostics: None,
         })
+    }
+
+    /// The current catalog's app ids (used to detect newly added apps across background refreshes).
+    pub fn catalog_app_ids(&self) -> BTreeSet<String> {
+        self.catalog
+            .catalog()
+            .map(|c| c.apps.into_iter().map(|a| a.id).collect())
+            .unwrap_or_default()
     }
 
     /// Configures the folders used to collect and save a local diagnostic report.

@@ -22,10 +22,10 @@ export function AboutPanel() {
   const about = usePlatform().data?.about;
   const { checkForAppUpdate, installAppUpdate, openExternal } = useSystemActions();
   const notify = useUiStore((s) => s.notify);
+  const available = useUiStore((s) => s.clientUpdateVersion);
+  const setAvailable = useUiStore((s) => s.setClientUpdateVersion);
   const [checking, setChecking] = useState(false);
   const [installing, setInstalling] = useState(false);
-  /** A newer client version found by the last check (none: up to date). */
-  const [available, setAvailable] = useState<string | null>(null);
   const running = useRef(false);
 
   const check = () => {

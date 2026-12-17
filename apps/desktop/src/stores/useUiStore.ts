@@ -30,6 +30,8 @@ export interface UiState {
    * section (the sidebar) reopens it.
    */
   settingsSection: SettingsSectionId;
+  /** Newer Paparats client version detected by a manual or background update check. */
+  clientUpdateVersion: string | null;
   /** `skeleton: false` sets the query without the searching state (search suggestion chips). */
   setQuery(query: string, options?: { skeleton?: boolean }): void;
   clearQuery(): void;
@@ -42,6 +44,7 @@ export interface UiState {
    */
   beginNavigation(options: { skeleton: boolean }): void;
   setSettingsSection(section: SettingsSectionId): void;
+  setClientUpdateVersion(version: string | null): void;
 }
 
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -56,6 +59,7 @@ export const useUiStore = create<UiState>()((set) => ({
   navCount: 0,
   loading: false,
   settingsSection: "general",
+  clientUpdateVersion: null,
 
   setQuery(query, options) {
     clearTimeout(searchTimer);
@@ -90,5 +94,9 @@ export const useUiStore = create<UiState>()((set) => ({
 
   setSettingsSection(section) {
     set({ settingsSection: section });
+  },
+
+  setClientUpdateVersion(clientUpdateVersion) {
+    set({ clientUpdateVersion });
   },
 }));

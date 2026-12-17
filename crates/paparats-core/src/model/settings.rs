@@ -55,6 +55,7 @@ pub struct Settings {
     pub crash: bool,
     // Advanced
     pub dev: bool,
+    pub proxy: String,
     pub portable: bool,
     /// Developer mode tool: act as the Kvetka channel on the Ideas board.
     pub view_as_developer: bool,
@@ -86,11 +87,25 @@ impl Default for Settings {
             n_sound: false,
             crash: false,
             dev: false,
+            proxy: String::new(),
             portable: false,
             view_as_developer: false,
             simulate_offline: false,
         }
     }
+}
+
+/// The subset of settings that the Rust core applies live at runtime (download engine, installer
+/// target, custom portable scan path, HTTP proxy, portable preference).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeSettings {
+    pub keep: bool,
+    pub per_user: bool,
+    pub shortcuts: bool,
+    pub location: String,
+    pub portable: bool,
+    pub proxy: String,
 }
 
 /// Settings › About.

@@ -58,22 +58,44 @@ pub use strategy::{StrategyInstaller, from_flags};
 /// A boxed `Send` future, so the traits stay object-safe without extra crates.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+/// Default placeholder install location from Settings (portable installs use the per-user
+/// `%LOCALAPPDATA%\Paparats\apps` folder unless the user explicitly chooses another directory).
+pub const DEFAULT_INSTALL_LOCATION: &str = r"C:\Program Files\Paparats";
+
 /// Where and for whom apps are installed (Settings › Downloads / Apps).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallTarget {
-    /// Install location for installers that accept a target directory. Portable apps always go
-    /// to the per-user apps folder ([`InstallerConfig::apps_dir`]).
+    /// Install location for custom portable installs (and installers that accept a target
+    /// directory). When equal to [`DEFAULT_INSTALL_LOCATION`] or empty, portable apps use
+    /// [`InstallerConfig::apps_dir`].
     pub location: PathBuf,
     /// "Install for current user only" (no elevation). `false` is an explicit machine-wide
     /// install: MSI/EXE installers then run elevated through UAC.
     pub per_user: bool,
+    /// "Create desktop shortcuts" (Settings › Apps): adds a `.lnk` on the user's Desktop for
+    /// portable apps and cleans it up on uninstall.
+    pub desktop_shortcut: bool,
 }
 
 impl Default for InstallTarget {
     fn default() -> Self {
         Self {
-            location: PathBuf::from(r"C:\Program Files\Paparats"),
+            location: PathBuf::from(DEFAULT_INSTALL_LOCATION),
             per_user: true,
+            desktop_shortcut: false,
+        }
+    }
+}
+
+impl InstallTarget {
+    /// Custom folder for portable apps when the user chose a location different from the default
+    /// placeholder.
+    pub fn custom_portable_dir(&self) -> Option<&Path> {
+        let s = self.location.as_os_str();
+        if s.is_empty() || self.location == Path::new(DEFAULT_INSTALL_LOCATION) {
+            None
+        } else {
+            Some(&self.location)
         }
     }
 }
@@ -92,6 +114,22 @@ pub struct InstallRequest<'a> {
 /// Free bytes available to the current user on the volume holding `path`.
 pub fn available_disk_space(path: &Path) -> Result<u64, InstallError> {
     sys::available_space(path)
+}
+
+/// Returns `true` when Windows reports the active internet connection as metered.
+pub fn is_metered_network() -> bool {
+    sys::is_metered_network()
+}
+
+/// Shows a native Windows toast notification for Paparats. Best effort on platforms or
+/// environments without a notification host.
+pub fn send_notification(title: &str, body: &str, sound: bool) -> Result<(), InstallError> {
+    sys::send_notification("com.paparats.desktop", title, body, sound)
+}
+
+/// Opens the native Windows folder picker. Returns `Ok(None)` when cancelled.
+pub fn pick_folder(initial: Option<&Path>) -> Result<Option<PathBuf>, InstallError> {
+    sys::pick_folder(initial)
 }
 
 /// Outcome of a completed installation.

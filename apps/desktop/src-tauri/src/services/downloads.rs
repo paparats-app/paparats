@@ -57,7 +57,7 @@ impl AppState {
     }
 
     /// The release of `app_id` from its source channel's manifest (remote catalog only).
-    fn source_package(&self, app_id: &str) -> Option<ChannelPackage> {
+    pub(super) fn source_package(&self, app_id: &str) -> Option<ChannelPackage> {
         let remote = self.catalog.remote()?;
         let catalog = self.catalog.catalog().ok()?;
         let app = catalog.apps.iter().find(|a| a.id == app_id)?;

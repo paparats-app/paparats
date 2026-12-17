@@ -138,6 +138,10 @@ export function createTauriSystemService(): SystemService {
     copyToClipboard: browserCopyToClipboard,
     setAutostart,
     saveDiagnosticReport: () => unwrap(commands.systemSaveDiagnosticReport()),
+    applyRuntimeSettings: (settings) => unwrapVoid(commands.systemApplySettings(settings)),
+    isMetered: () => unwrap(commands.systemIsMetered()),
+    pickFolder: (initial) => unwrap(commands.systemPickFolder(initial ?? null)),
+    notify: (title, body, sound) => unwrapVoid(commands.systemNotify(title, body, sound)),
   };
 }
 

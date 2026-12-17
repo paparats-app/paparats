@@ -45,7 +45,7 @@ const SECTIONS: Record<SettingsRowSectionId, { label: string; rows: string[] }> 
   },
   privacy: {
     label: "Privacy",
-    rows: ["Telemetry", "Diagnostic report", "Send crash reports", "Search history"],
+    rows: ["Telemetry", "Diagnostic report", "Search history"],
   },
   account: {
     label: "Account",
@@ -57,25 +57,7 @@ const SECTIONS: Record<SettingsRowSectionId, { label: string; rows: string[] }> 
   },
 };
 
-/** Rows stored but not acted on yet (D64): listed only in Developer mode (D68). */
-const STUB_ROWS = new Set([
-  "App recommendations",
-  "Automatic updates",
-  "Download on metered networks",
-  "Notify when updates are ready",
-  "Install location",
-  "Keep installers after install",
-  "Install for current user only",
-  "Create desktop shortcuts",
-  "Open apps after install",
-  "Updates installed",
-  "New apps in the catalog",
-  "Play a sound",
-  "Send crash reports",
-  "Network proxy",
-  "Prefer portable builds",
-]);
-const shown = (rows: string[]) => rows.filter((row) => !STUB_ROWS.has(row));
+const shown = (rows: string[]) => rows;
 
 const DEV_ROWS = [
   "View Ideas as a channel developer",
@@ -105,7 +87,6 @@ describe("SettingsScreen", () => {
   it("renders the title, the sections with working rows and General by default", async () => {
     await openSettings();
     expect(screen.getByText("Customize your experience.")).toBeInTheDocument();
-    // Apps and Notifications have nothing working yet: Developer mode lists them (below).
     expect(
       within(sectionNav())
         .getAllByRole("button")
@@ -114,7 +95,9 @@ describe("SettingsScreen", () => {
       "General",
       "Updates",
       "Downloads",
+      "Apps",
       "Sources",
+      "Notifications",
       "Privacy",
       "Account",
       "Advanced",
@@ -155,9 +138,9 @@ describe("SettingsScreen", () => {
     expect(rowTitles("Privacy")).toEqual(shown(SECTIONS.privacy.rows));
   });
 
-  it("a section with nothing to show falls back to General", async () => {
+  it("opens Notifications directly as a working section", async () => {
     await openSettings("/settings/notifications");
-    expect(screen.getByRole("heading", { level: 2, name: "General" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Notifications" })).toBeInTheDocument();
   });
 
   it("theme and language apply instantly", async () => {
@@ -256,17 +239,17 @@ describe("SettingsScreen", () => {
     await act(() => services.downloads.cancelAll());
   });
 
-  it("the install location shows the path; Change… does nothing (as in the prototype)", async () => {
+  it("the install location opens the folder picker and persists the chosen folder", async () => {
     const user = userEvent.setup();
-    await openSettings("/settings/advanced");
-    // A row that does nothing yet: listed in Developer mode only.
-    await user.click(screen.getByRole("switch", { name: "Developer mode" }));
-    await user.click(navItem("Downloads"));
+    const services = createTestServices();
+    vi.spyOn(services.system, "pickFolder").mockResolvedValueOnce("D:\\Apps\\Paparats");
+    await openSettings("/settings/downloads", services);
     expect(screen.getByText("C:\\Program Files\\Paparats")).toBeInTheDocument();
-    const before = useSettingsStore.getState().settings;
     await user.click(screen.getByRole("button", { name: "Change…" }));
-    expect(useSettingsStore.getState().settings).toEqual(before);
-    expect(toast()).toBeUndefined();
+    await waitFor(() =>
+      expect(useSettingsStore.getState().settings.location).toBe("D:\\Apps\\Paparats"),
+    );
+    expect(toast()).toBe("Install location updated");
   });
 
   it("privacy: the telemetry note, and Clear empties the search history with a toast", async () => {
@@ -314,9 +297,6 @@ describe("SettingsScreen", () => {
 
     await user.click(screen.getByRole("switch", { name: "Developer mode" }));
     expect(rowTitles("Advanced")).toEqual([...SECTIONS.advanced.rows, ...DEV_ROWS]);
-    // Network proxy's "Configure…" does nothing, as in the prototype.
-    await user.click(screen.getByRole("button", { name: "Configure…" }));
-    expect(toast()).toBeUndefined();
 
     await user.click(screen.getByRole("switch", { name: "View Ideas as a channel developer" }));
     expect(useSettingsStore.getState().settings.viewAsDeveloper).toBe(true);

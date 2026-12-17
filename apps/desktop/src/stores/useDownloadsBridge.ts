@@ -13,18 +13,24 @@ import { useSettingsStore } from "./useSettingsStore";
 import { useUiStore } from "./useUiStore";
 
 export function useDownloadsBridge(): void {
-  const { downloads, system } = useServices();
+  const { downloads, install, system } = useServices();
   const queryClient = useQueryClient();
   const { t } = useTranslation();
-  const parallel = useSettingsStore((s) => s.settings.parallel);
+  const settings = useSettingsStore((s) => s.settings);
+  const parallel = settings.parallel;
+  const { keep, perUser, shortcuts, location, portable, proxy } = settings;
   const hydrated = useSettingsStore((s) => s.hydrated);
   const offline = useOffline();
 
-  // The event handler outlives renders; read the current language's `t` through a ref.
+  // The event handler outlives renders; read the current language and settings through refs.
   const tRef = useRef(t);
+  const settingsRef = useRef(settings);
   useEffect(() => {
     tRef.current = t;
   }, [t]);
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
 
   useEffect(() => {
     let alive = true;
@@ -49,14 +55,36 @@ export function useDownloadsBridge(): void {
       const outcome = store().applyEvent(event);
       if (outcome.unknown) void store().refresh();
       if (outcome.installed) {
+        const installedId = outcome.installed.appId;
+        const name = appName(installedId);
         void queryClient.invalidateQueries({ queryKey: queryKeys.library });
         void queryClient.invalidateQueries({ queryKey: queryKeys.account });
         if (outcome.installed.restartRequired) {
-          useUiStore
-            .getState()
+          useUiStore.getState().notify(tRef.current("common.restartRequired", { app: name }));
+        }
+        const currentSettings = settingsRef.current;
+        // Open apps after install: launch a freshly installed app when installed individually.
+        if (
+          !outcome.installed.update &&
+          !outcome.installed.restartRequired &&
+          store().batch === null &&
+          currentSettings.openAfter
+        ) {
+          install.open(installedId).catch(() => undefined);
+        }
+        // Native Windows toast when an app update finishes installing.
+        if (outcome.installed.update && currentSettings.nUpdates) {
+          const version =
+            event.type === "state" && event.payload.phase.kind === "installed"
+              ? event.payload.phase.version
+              : "";
+          system
             .notify(
-              tRef.current("common.restartRequired", { app: appName(outcome.installed.appId) }),
-            );
+              tRef.current("updates.updatedToastTitle"),
+              tRef.current("updates.updatedToastBody", { app: name, version }),
+              currentSettings.nSound,
+            )
+            .catch(() => undefined);
         }
       }
       if (outcome.failed) {
@@ -78,12 +106,19 @@ export function useDownloadsBridge(): void {
       alive = false;
       unsubscribe();
     };
-  }, [downloads, system, queryClient]);
+  }, [downloads, install, system, queryClient]);
 
   // The service starts with the persisted value; follow changes once settings are loaded.
   useEffect(() => {
     if (hydrated) downloads.setConcurrency(parallel).catch(() => undefined);
   }, [downloads, parallel, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    system
+      .applyRuntimeSettings({ keep, perUser, shortcuts, location, portable, proxy })
+      .catch(() => undefined);
+  }, [system, hydrated, keep, perUser, shortcuts, location, portable, proxy]);
 
   useEffect(() => {
     downloads.setOnline(!offline).catch(() => undefined);

@@ -5,6 +5,7 @@ import {
   browserOnConnectivityChange,
   externalUrl,
 } from "../common";
+import { ServiceError } from "../errors";
 import type { SystemService } from "../contracts";
 import type { SelfUpdateCheck } from "../types";
 import { delay } from "./runtime";
@@ -27,5 +28,23 @@ export function createMockSystemService(ctx: MockContext): SystemService {
     copyToClipboard: browserCopyToClipboard,
     setAutostart: () => ctx.respond(() => undefined),
     saveDiagnosticReport: () => ctx.respond(() => `paparats-diagnostic-${ctx.today}.txt`),
+    applyRuntimeSettings: (settings) =>
+      ctx.respond(() => {
+        const proxy = settings.proxy.trim();
+        if (proxy) {
+          let parsed: URL;
+          try {
+            parsed = new URL(proxy);
+          } catch {
+            throw new ServiceError("invalid", "Proxy must be a valid URL");
+          }
+          if (!["http:", "https:", "socks5:", "socks5h:"].includes(parsed.protocol)) {
+            throw new ServiceError("invalid", "Proxy URL must use http://, https:// or socks5://");
+          }
+        }
+      }),
+    isMetered: () => ctx.respond(() => false),
+    pickFolder: () => ctx.respond(() => null),
+    notify: () => ctx.respond(() => undefined),
   };
 }

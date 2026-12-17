@@ -51,6 +51,23 @@ pub(crate) fn available_space(_path: &Path) -> Result<u64, InstallError> {
     Ok(u64::MAX)
 }
 
+pub(crate) fn is_metered_network() -> bool {
+    false
+}
+
+pub(crate) fn send_notification(
+    _app_id: &str,
+    _title: &str,
+    _body: &str,
+    _sound: bool,
+) -> Result<(), InstallError> {
+    Ok(())
+}
+
+pub(crate) fn pick_folder(_initial: Option<&Path>) -> Result<Option<PathBuf>, InstallError> {
+    Ok(None)
+}
+
 pub(crate) struct ProcessJob;
 
 impl ProcessJob {

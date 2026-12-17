@@ -8,9 +8,9 @@
 //! binaries for this package ([`crate::policy`]). The lock is held until the installer exits.
 
 use std::fs::File;
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, RwLock};
 
 use paparats_core::{InstallStrategy, InstalledApp, Package};
 
@@ -30,6 +30,8 @@ pub struct StrategyInstaller {
     trust: Arc<dyn TrustSource>,
     simulated: SimulatedInstaller,
     receipts: Receipts,
+    /// Custom portable root (if set by Settings › Downloads › Install location).
+    custom_apps_dir: RwLock<Option<PathBuf>>,
     /// One installer process at a time: Windows Installer runs one installation per machine (a
     /// second one fails with 1618), and EXE setups often wrap an MSI.
     exclusive: tokio::sync::Mutex<()>,
@@ -142,8 +144,19 @@ impl StrategyInstaller {
             trust,
             simulated: SimulatedInstaller::new(),
             receipts,
+            custom_apps_dir: RwLock::new(None),
             exclusive: tokio::sync::Mutex::new(()),
         }
+    }
+
+    fn remember_custom_dir(&self, dir: Option<&Path>) {
+        if let Ok(mut guard) = self.custom_apps_dir.write() {
+            *guard = dir.map(Path::to_path_buf);
+        }
+    }
+
+    fn custom_apps_dir(&self) -> Option<PathBuf> {
+        self.custom_apps_dir.read().ok().and_then(|g| g.clone())
     }
 
     /// Replaces the installer used for `simulated` packages (tests: shorter timings).
@@ -311,12 +324,24 @@ impl StrategyInstaller {
         ensure_open(gate)?;
         let app_id = request.package.app_id.clone();
         let previous = self.receipts.load(&app_id)?;
-        let prev_shortcut = match &previous {
-            Some(Receipt::PortableZip { shortcut, .. } | Receipt::PortableExe { shortcut, .. }) => {
-                shortcut.clone()
-            }
-            _ => None,
+        let (prev_shortcut, prev_desktop) = match &previous {
+            Some(
+                Receipt::PortableZip {
+                    shortcut,
+                    desktop_shortcut,
+                    ..
+                }
+                | Receipt::PortableExe {
+                    shortcut,
+                    desktop_shortcut,
+                    ..
+                },
+            ) => (shortcut.clone(), desktop_shortcut.clone()),
+            _ => (None, None),
         };
+        let custom_dir = request.target.custom_portable_dir().map(Path::to_path_buf);
+        self.remember_custom_dir(custom_dir.as_deref());
+        let create_desktop = request.target.desktop_shortcut;
         let config = Arc::clone(&self.config);
         let (id, version, sha256, launch) = (
             app_id.clone(),
@@ -324,6 +349,7 @@ impl StrategyInstaller {
             request.package.sha256.clone(),
             request.package.launch.clone(),
         );
+        let custom_for_install = custom_dir.clone();
         let placed = blocking(gate, move |cancel| {
             portable::install(
                 &config,
@@ -331,8 +357,13 @@ impl StrategyInstaller {
                 &version,
                 &path,
                 sha256.as_deref(),
-                launch.as_deref(),
-                prev_shortcut.as_deref(),
+                portable::PortableOptions {
+                    apps_dir: custom_for_install.as_deref(),
+                    launch: launch.as_deref(),
+                    existing_shortcut: prev_shortcut.as_deref(),
+                    create_desktop_shortcut: create_desktop,
+                    existing_desktop_shortcut: prev_desktop.as_deref(),
+                },
                 cancel,
             )
         })
@@ -343,20 +374,40 @@ impl StrategyInstaller {
                 version: request.package.version.clone(),
                 dir: placed.dir.clone(),
                 shortcut: placed.shortcut.clone(),
+                desktop_shortcut: placed.desktop_shortcut.clone(),
             },
         )?;
         // An update replaces the previous version: remove what it left that the new one does
         // not reuse (best effort — the new version is installed either way).
         if let Some(
-            Receipt::PortableZip { dir, shortcut, .. } | Receipt::PortableExe { dir, shortcut, .. },
+            Receipt::PortableZip {
+                dir,
+                shortcut,
+                desktop_shortcut,
+                ..
+            }
+            | Receipt::PortableExe {
+                dir,
+                shortcut,
+                desktop_shortcut,
+                ..
+            },
         ) = previous
             && dir != placed.dir
         {
             let config = Arc::clone(&self.config);
             let old_link = shortcut.filter(|l| Some(l) != placed.shortcut.as_ref());
+            let old_desk = desktop_shortcut.filter(|l| Some(l) != placed.desktop_shortcut.as_ref());
             let id = app_id.clone();
             let cleaned = tokio::task::spawn_blocking(move || {
-                portable::remove(&config, &id, &dir, old_link.as_deref())
+                portable::remove(
+                    &config,
+                    &id,
+                    &dir,
+                    old_link.as_deref(),
+                    old_desk.as_deref(),
+                    custom_dir.as_deref(),
+                )
             })
             .await;
             if !matches!(cleaned, Ok(Ok(()))) {
@@ -376,15 +427,28 @@ impl StrategyInstaller {
         ensure_open(gate)?;
         let app_id = request.package.app_id.clone();
         let previous = self.receipts.load(&app_id)?;
-        let prev_shortcut = match &previous {
-            Some(Receipt::PortableZip { shortcut, .. } | Receipt::PortableExe { shortcut, .. }) => {
-                shortcut.clone()
-            }
-            _ => None,
+        let (prev_shortcut, prev_desktop) = match &previous {
+            Some(
+                Receipt::PortableZip {
+                    shortcut,
+                    desktop_shortcut,
+                    ..
+                }
+                | Receipt::PortableExe {
+                    shortcut,
+                    desktop_shortcut,
+                    ..
+                },
+            ) => (shortcut.clone(), desktop_shortcut.clone()),
+            _ => (None, None),
         };
+        let custom_dir = request.target.custom_portable_dir().map(Path::to_path_buf);
+        self.remember_custom_dir(custom_dir.as_deref());
+        let create_desktop = request.target.desktop_shortcut;
         let package = request.package.clone();
         let trust = self.trust.trust(request.package);
         let config = Arc::clone(&self.config);
+        let custom_for_install = custom_dir.clone();
         // Hash and signature first, then the copy from the same locked handle.
         let placed = blocking(gate, move |_| {
             let mut file = verify_signed(&path, &package, trust)?;
@@ -394,7 +458,13 @@ impl StrategyInstaller {
                 &package.version,
                 &mut file,
                 package.launch.as_deref(),
-                prev_shortcut.as_deref(),
+                portable::PortableOptions {
+                    apps_dir: custom_for_install.as_deref(),
+                    launch: None,
+                    existing_shortcut: prev_shortcut.as_deref(),
+                    create_desktop_shortcut: create_desktop,
+                    existing_desktop_shortcut: prev_desktop.as_deref(),
+                },
             )
         })
         .await?;
@@ -404,18 +474,38 @@ impl StrategyInstaller {
                 version: request.package.version.clone(),
                 dir: placed.dir.clone(),
                 shortcut: placed.shortcut.clone(),
+                desktop_shortcut: placed.desktop_shortcut.clone(),
             },
         )?;
         if let Some(
-            Receipt::PortableZip { dir, shortcut, .. } | Receipt::PortableExe { dir, shortcut, .. },
+            Receipt::PortableZip {
+                dir,
+                shortcut,
+                desktop_shortcut,
+                ..
+            }
+            | Receipt::PortableExe {
+                dir,
+                shortcut,
+                desktop_shortcut,
+                ..
+            },
         ) = previous
             && dir != placed.dir
         {
             let config = Arc::clone(&self.config);
             let old_link = shortcut.filter(|l| Some(l) != placed.shortcut.as_ref());
+            let old_desk = desktop_shortcut.filter(|l| Some(l) != placed.desktop_shortcut.as_ref());
             let id = app_id.clone();
             let cleaned = tokio::task::spawn_blocking(move || {
-                portable::remove(&config, &id, &dir, old_link.as_deref())
+                portable::remove(
+                    &config,
+                    &id,
+                    &dir,
+                    old_link.as_deref(),
+                    old_desk.as_deref(),
+                    custom_dir.as_deref(),
+                )
             })
             .await;
             if !matches!(cleaned, Ok(Ok(()))) {
@@ -456,12 +546,30 @@ impl StrategyInstaller {
                 let _turn = self.exclusive.lock().await;
                 tokio::task::spawn_blocking(move || sys::msix_remove(&name, &publisher)).await??;
             }
-            Receipt::PortableZip { dir, shortcut, .. }
-            | Receipt::PortableExe { dir, shortcut, .. } => {
+            Receipt::PortableZip {
+                dir,
+                shortcut,
+                desktop_shortcut,
+                ..
+            }
+            | Receipt::PortableExe {
+                dir,
+                shortcut,
+                desktop_shortcut,
+                ..
+            } => {
                 let config = Arc::clone(&self.config);
+                let custom = self.custom_apps_dir();
                 let id = app_id.to_owned();
                 tokio::task::spawn_blocking(move || {
-                    portable::remove(&config, &id, &dir, shortcut.as_deref())
+                    portable::remove(
+                        &config,
+                        &id,
+                        &dir,
+                        shortcut.as_deref(),
+                        desktop_shortcut.as_deref(),
+                        custom.as_deref(),
+                    )
                 })
                 .await??;
             }

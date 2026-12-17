@@ -25,6 +25,8 @@ pub struct InstallerConfig {
     pub receipts_dir: PathBuf,
     /// Start-menu shortcuts of portable apps (`…\Start Menu\Programs\Paparats`).
     pub shortcuts_dir: PathBuf,
+    /// Desktop shortcuts of portable apps (`%USERPROFILE%\Desktop`, when enabled).
+    pub desktop_dir: PathBuf,
     /// `%SystemRoot%\System32\msiexec.exe` — an absolute path, never a PATH lookup.
     pub msiexec: PathBuf,
     pub process_timeout: Duration,
@@ -36,11 +38,13 @@ impl InstallerConfig {
     pub fn for_current_user() -> Result<Self, InstallError> {
         let data = sys::known_folder(KnownFolder::LocalAppData)?.join(DATA_DIR);
         let programs = sys::known_folder(KnownFolder::Programs)?;
+        let desktop = sys::known_folder(KnownFolder::Desktop)?;
         let system = sys::known_folder(KnownFolder::System)?;
         Ok(Self {
             apps_dir: data.join(APPS_DIR),
             receipts_dir: data.join(RECEIPTS_DIR),
             shortcuts_dir: programs.join(SHORTCUTS_DIR),
+            desktop_dir: desktop,
             msiexec: system.join("msiexec.exe"),
             process_timeout: DEFAULT_PROCESS_TIMEOUT,
             archive_limits: Limits::default(),
@@ -56,6 +60,7 @@ impl InstallerConfig {
             apps_dir: root.join(APPS_DIR),
             receipts_dir: root.join(RECEIPTS_DIR),
             shortcuts_dir: root.join("Start Menu").join(SHORTCUTS_DIR),
+            desktop_dir: root.join("Desktop"),
             msiexec,
             process_timeout: DEFAULT_PROCESS_TIMEOUT,
             archive_limits: Limits::default(),

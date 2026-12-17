@@ -116,6 +116,10 @@ pub fn specta_builder<R: tauri::Runtime>() -> Builder<R> {
             // system
             commands::system_today,
             commands::system_save_diagnostic_report,
+            commands::system_apply_settings,
+            commands::system_is_metered,
+            commands::system_pick_folder,
+            commands::system_notify,
             // native shell
             commands::shell_set_locale,
             commands::shell_set_minimize_to_tray,
@@ -149,6 +153,7 @@ pub fn specta_builder<R: tauri::Runtime>() -> Builder<R> {
         .typ::<core::DownloadStateChange>()
         .typ::<core::DownloadErrorCode>()
         .typ::<core::Settings>()
+        .typ::<core::RuntimeSettings>()
         .typ::<core::SelfUpdateCheck>()
         .typ::<core::Locale>()
 }
@@ -219,6 +224,10 @@ fn init_state(app: &mut tauri::App) -> Result<RealFlags, Box<dyn std::error::Err
             diagnostics: local_dir.join("diagnostics"),
         });
     }
+    if let Err(e) = state.apply_runtime_settings(&stored.runtime_settings()) {
+        tracing::warn!(error = %e, "could not apply stored runtime settings");
+    }
+    let _ = state.set_download_concurrency(stored.parallel);
     let running = state.flags();
     tauri::async_runtime::spawn(state.startup());
     if running.catalog {
@@ -243,8 +252,9 @@ fn refresh_period(schedule: UpdateSchedule) -> Duration {
 }
 
 /// Refreshes the remote catalog in the background, as often as the stored "Check for updates"
-/// setting says (read again before every wait), and tells the UI when it did, so the Updates
-/// badge and the library follow without a restart.
+/// setting says (read again before every wait), runs safe silent auto-updates when enabled, sends
+/// Windows notifications for ready updates / newly added apps, and tells the UI when the catalog
+/// changed so the Updates badge and the library follow without a restart.
 fn refresh_on_schedule(handle: AppHandle, settings: std::path::PathBuf) {
     tauri::async_runtime::spawn(async move {
         loop {
@@ -253,10 +263,22 @@ fn refresh_on_schedule(handle: AppHandle, settings: std::path::PathBuf) {
             let Some(state) = handle.try_state::<services::AppState>() else {
                 continue;
             };
-            if state.refresh().await
-                && let Err(e) = CatalogChangedEvent.emit(&handle)
-            {
-                tracing::warn!(error = %e, "could not tell the UI about the new catalog");
+            let prev_ids = state.catalog_app_ids();
+            if state.refresh().await {
+                if let Err(e) = CatalogChangedEvent.emit(&handle) {
+                    tracing::warn!(error = %e, "could not tell the UI about the new catalog");
+                }
+                let stored = StoredSettings::read(&settings);
+                let after_ids = state.catalog_app_ids();
+                let new_apps = if prev_ids.is_empty() {
+                    0
+                } else {
+                    after_ids.difference(&prev_ids).count()
+                };
+                let summary = state.run_background_updates(&stored).await;
+                state
+                    .notify_background_refresh(&stored, summary, new_apps)
+                    .await;
             }
         }
     });

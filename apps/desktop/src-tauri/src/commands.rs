@@ -7,7 +7,7 @@
 use paparats_core::{
     Account, Catalog, ChannelInfo, ChannelLookup, ChannelSubscription, DownloadRequest,
     DownloadSnapshot, Idea, IdeaActor, IdeaDraft, IsoDate, Library, Locale, PlanId, PlatformInfo,
-    ProfilePatch, ReportReceipt, ReportTarget, SyncOutcome,
+    ProfilePatch, ReportReceipt, ReportTarget, RuntimeSettings, SyncOutcome,
 };
 use serde::Serialize;
 use tauri::State;
@@ -360,6 +360,38 @@ pub async fn system_today(state: St<'_>) -> AppResult<IsoDate> {
 #[specta::specta]
 pub async fn system_save_diagnostic_report(state: St<'_>) -> AppResult<String> {
     state.save_diagnostic_report().await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn system_apply_settings(state: St<'_>, settings: RuntimeSettings) -> AppResult<()> {
+    state.apply_runtime_settings(&settings)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn system_is_metered(state: St<'_>) -> AppResult<bool> {
+    Ok(state.system_is_metered())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn system_pick_folder(
+    state: St<'_>,
+    initial: Option<String>,
+) -> AppResult<Option<String>> {
+    state.system_pick_folder(initial).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn system_notify(
+    state: St<'_>,
+    title: String,
+    body: String,
+    sound: bool,
+) -> AppResult<()> {
+    state.system_notify(title, body, sound).await
 }
 
 // Settings › About › Check for updates runs in the UI through tauri-plugin-updater's `check()`

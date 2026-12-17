@@ -14,6 +14,7 @@ import { useCatalog, useLibrary } from "@/queries";
 import { StoreAppCard } from "@/screens/shared";
 import type { HeroTarget, Localized } from "@/services/types";
 import { useHomeStore } from "@/stores/useHomeStore";
+import { useSettingsStore } from "@/stores/useSettingsStore";
 import { RecentlyUpdatedRow } from "./HomeCards";
 import styles from "./HomeScreen.module.css";
 
@@ -47,6 +48,7 @@ export function HomeScreen() {
   const heroIndex = useHomeStore((s) => s.heroIndex);
   const heroGlow = useHomeStore((s) => s.heroGlow);
   const setHeroIndex = useHomeStore((s) => s.setHeroIndex);
+  const recommend = useSettingsStore((s) => s.settings.recommend);
   const ids = {
     featured: useId(),
     collections: useId(),
@@ -130,26 +132,28 @@ export function HomeScreen() {
         </div>
       </section>
 
-      <section aria-labelledby={ids.notable}>
-        <SectionHeader
-          id={ids.notable}
-          title={t("common.newNotable")}
-          actionLabel={t("common.seeAll")}
-          onAction={() => go(BROWSE_ALL)}
-          className={styles.header}
-        />
-        <div className={styles.quarters}>
-          {lists.notable.map((app) => (
-            <NotableCard
-              key={app.id}
-              name={app.name}
-              icon={{ mono: app.mono, tint: app.tint, iconUrl: app.iconUrl }}
-              tagline={text(app.tagline)}
-              onOpen={() => go({ to: "app", appId: app.id })}
-            />
-          ))}
-        </div>
-      </section>
+      {recommend && (
+        <section aria-labelledby={ids.notable}>
+          <SectionHeader
+            id={ids.notable}
+            title={t("common.newNotable")}
+            actionLabel={t("common.seeAll")}
+            onAction={() => go(BROWSE_ALL)}
+            className={styles.header}
+          />
+          <div className={styles.quarters}>
+            {lists.notable.map((app) => (
+              <NotableCard
+                key={app.id}
+                name={app.name}
+                icon={{ mono: app.mono, tint: app.tint, iconUrl: app.iconUrl }}
+                tagline={text(app.tagline)}
+                onOpen={() => go({ to: "app", appId: app.id })}
+              />
+            ))}
+          </div>
+        </section>
+      )}
 
       <section aria-labelledby={ids.recent}>
         <SectionHeader

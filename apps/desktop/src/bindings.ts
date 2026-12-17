@@ -99,6 +99,13 @@ export const commands = {
   systemToday: () => typedError<string, AppError>(__TAURI_INVOKE("system_today")),
   systemSaveDiagnosticReport: () =>
     typedError<string, AppError>(__TAURI_INVOKE("system_save_diagnostic_report")),
+  systemApplySettings: (settings: RuntimeSettings) =>
+    typedError<null, AppError>(__TAURI_INVOKE("system_apply_settings", { settings })),
+  systemIsMetered: () => typedError<boolean, AppError>(__TAURI_INVOKE("system_is_metered")),
+  systemPickFolder: (initial: string | null) =>
+    typedError<string | null, AppError>(__TAURI_INVOKE("system_pick_folder", { initial })),
+  systemNotify: (title: string, body: string, sound: boolean) =>
+    typedError<null, AppError>(__TAURI_INVOKE("system_notify", { title, body, sound })),
   /**  The UI language, for the tray menu. Called at startup and on every change. */
   shellSetLocale: (locale: Locale) =>
     typedError<null, AppError>(__TAURI_INVOKE("shell_set_locale", { locale })),
@@ -757,6 +764,19 @@ export type Review = {
   text: Localized<string>;
 };
 
+/**
+ *  The subset of settings that the Rust core applies live at runtime (download engine, installer
+ *  target, custom portable scan path, HTTP proxy, portable preference).
+ */
+export type RuntimeSettings = {
+  keep: boolean;
+  perUser: boolean;
+  shortcuts: boolean;
+  location: string;
+  portable: boolean;
+  proxy: string;
+};
+
 /**  Result of "Check for updates" (the Paparats client itself). */
 export type SelfUpdateCheck = { kind: "upToDate" } | { kind: "available"; version: string };
 
@@ -787,6 +807,7 @@ export type Settings = {
   nSound: boolean;
   crash: boolean;
   dev: boolean;
+  proxy: string;
   portable: boolean;
   /**  Developer mode tool: act as the Kvetka channel on the Ideas board. */
   viewAsDeveloper: boolean;

@@ -19,6 +19,8 @@ pub(crate) enum KnownFolder {
     LocalAppData,
     /// The current user's Start-menu programs (`%APPDATA%\Microsoft\Windows\Start Menu\Programs`).
     Programs,
+    /// The current user's Desktop (`%USERPROFILE%\Desktop`, or redirected folder).
+    Desktop,
     /// `%SystemRoot%\System32`.
     System,
 }

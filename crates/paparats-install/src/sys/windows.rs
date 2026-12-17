@@ -12,8 +12,11 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 use std::time::Duration;
 
+use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::Uri;
 use windows::Management::Deployment::{DeploymentOptions, DeploymentResult, PackageManager};
+use windows::Networking::Connectivity::{NetworkCostType, NetworkInformation};
+use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
 use windows::Win32::Foundation::{
     ERROR_CANCELLED, HANDLE, HWND, INVALID_HANDLE_VALUE, RPC_E_CHANGED_MODE, WAIT_OBJECT_0,
     WAIT_TIMEOUT,
@@ -54,9 +57,11 @@ use windows::Win32::System::Threading::{
     WaitForSingleObject,
 };
 use windows::Win32::UI::Shell::{
-    FOLDERID_LocalAppData, FOLDERID_Programs, FOLDERID_System, IShellLinkW, KF_FLAG_DEFAULT,
-    SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
-    SHGetKnownFolderPath, ShellExecuteExW, ShellLink,
+    FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_Programs, FOLDERID_System,
+    FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog,
+    IShellItem, IShellLinkW, KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
+    SEE_MASK_NOCLOSEPROCESS, SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHGetKnownFolderPath,
+    SIGDN_FILESYSPATH, ShellExecuteExW, ShellLink,
 };
 use windows::core::{GUID, HRESULT, HSTRING, Interface, Owned, PCWSTR, PWSTR, w};
 use windows_collections::IIterable;
@@ -98,6 +103,7 @@ pub(crate) fn known_folder(folder: KnownFolder) -> Result<PathBuf, InstallError>
     let id: GUID = match folder {
         KnownFolder::LocalAppData => FOLDERID_LocalAppData,
         KnownFolder::Programs => FOLDERID_Programs,
+        KnownFolder::Desktop => FOLDERID_Desktop,
         KnownFolder::System => FOLDERID_System,
     };
     // SAFETY: `id` is a valid KNOWNFOLDERID and no token is passed (current user). On success the
@@ -729,6 +735,112 @@ impl ProcessJob {
     pub(crate) fn terminate(&self) {
         // SAFETY: `*self.0` is a live job handle owned by `self`.
         let _ = unsafe { TerminateJobObject(*self.0, 1) };
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Metered network, Windows Toast Notifications, Native Folder Picker (0.3)
+
+/// Returns `true` when Windows reports the active internet connection as metered (Fixed/Variable
+/// cost, approaching/over data limit, or roaming). Falls back to `false` when undetermined.
+pub(crate) fn is_metered_network() -> bool {
+    let Ok(profile) = NetworkInformation::GetInternetConnectionProfile() else {
+        return false;
+    };
+    let Ok(cost) = profile.GetConnectionCost() else {
+        return false;
+    };
+    let metered_type = cost
+        .NetworkCostType()
+        .is_ok_and(|t| matches!(t, NetworkCostType::Fixed | NetworkCostType::Variable));
+    let constrained = cost.ApproachingDataLimit().unwrap_or(false)
+        || cost.OverDataLimit().unwrap_or(false)
+        || cost.Roaming().unwrap_or(false);
+    metered_type || constrained
+}
+
+fn escape_xml(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// Shows a native Windows toast notification under `app_id` (AUMID). Uses safe WinRT APIs and
+/// disables toast audio when `sound` is `false`.
+pub(crate) fn send_notification(
+    app_id: &str,
+    title: &str,
+    body: &str,
+    sound: bool,
+) -> Result<(), InstallError> {
+    let audio = if sound {
+        ""
+    } else {
+        r#"<audio silent="true"/>"#
+    };
+    let xml = format!(
+        r#"<toast><visual><binding template="ToastGeneric"><text>{}</text><text>{}</text></binding></visual>{audio}</toast>"#,
+        escape_xml(title),
+        escape_xml(body)
+    );
+    let doc = XmlDocument::new().map_err(system)?;
+    doc.LoadXml(&HSTRING::from(xml)).map_err(system)?;
+    let toast = ToastNotification::CreateToastNotification(&doc).map_err(system)?;
+    let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id))
+        .map_err(system)?;
+    notifier.Show(&toast).map_err(system)?;
+    Ok(())
+}
+
+/// Opens the native Windows folder picker (`IFileOpenDialog` with `FOS_PICKFOLDERS`). Returns
+/// `Ok(None)` when the user cancels the dialog.
+pub(crate) fn pick_folder(initial: Option<&Path>) -> Result<Option<PathBuf>, InstallError> {
+    let _com = ComApartment::enter()?;
+    // SAFETY: COM is initialised on this thread (`_com`); FileOpenDialog implements IFileOpenDialog.
+    let dialog: IFileOpenDialog =
+        unsafe { CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) }.map_err(system)?;
+    // SAFETY: valid dialog interface.
+    let options = unsafe { dialog.GetOptions() }.map_err(system)?;
+    // SAFETY: setting standard pick-folder options on valid dialog interface.
+    unsafe {
+        dialog
+            .SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST)
+            .map_err(system)?;
+    }
+    if let Some(dir) = initial.filter(|p| p.is_dir()) {
+        let dir_w = wide(dir.as_os_str());
+        // SAFETY: `dir_w` is NUL-terminated UTF-16 alive for the call.
+        if let Ok(item) =
+            unsafe { SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(dir_w.as_ptr()), None) }
+        {
+            // SAFETY: valid dialog and shell item.
+            let _ = unsafe { dialog.SetFolder(&item) };
+        }
+    }
+    // SAFETY: modal dialog on this STA thread; HWND(0) shows it unowned.
+    if let Err(err) = unsafe { dialog.Show(Some(HWND::default())) } {
+        if err.code() == ERROR_CANCELLED.to_hresult() {
+            return Ok(None);
+        }
+        return Err(system(err));
+    }
+    // SAFETY: `Show` succeeded, so `GetResult` returns the chosen IShellItem.
+    let item = unsafe { dialog.GetResult() }.map_err(system)?;
+    // SAFETY: `GetDisplayName` returns a CoTaskMem-allocated UTF-16 string freed once below.
+    unsafe {
+        let raw: PWSTR = item.GetDisplayName(SIGDN_FILESYSPATH).map_err(system)?;
+        let path = PathBuf::from(OsString::from_wide(raw.as_wide()));
+        CoTaskMemFree(Some(raw.0 as *const _));
+        Ok(Some(path))
     }
 }
 

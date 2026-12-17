@@ -432,6 +432,11 @@ impl RemoteCatalog {
         Arc::clone(&self.allowlist)
     }
 
+    /// Applies an HTTP/HTTPS/SOCKS proxy to future catalog requests (`None` or empty = default).
+    pub fn set_proxy(&self, proxy: Option<&str>) -> Result<(), CatalogError> {
+        self.fetcher.set_proxy(proxy)
+    }
+
     /// Whether a verified catalog is available (fetched or cached).
     pub fn has_catalog(&self) -> bool {
         read(&self.snapshot).catalog.is_some()

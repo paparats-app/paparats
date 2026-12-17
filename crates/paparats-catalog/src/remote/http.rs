@@ -34,8 +34,11 @@ pub(crate) struct FetcherConfig {
 }
 
 pub(crate) struct Fetcher {
-    client: Client,
+    client: RwLock<Client>,
     allowlist: Arc<RwLock<Allowlist>>,
+    use_env_proxy: bool,
+    connect_timeout: Duration,
+    request_timeout: Duration,
     max_bytes: u64,
 }
 
@@ -72,8 +75,14 @@ pub(crate) fn check_url(allowlist: &RwLock<Allowlist>, url: &Url) -> Result<(), 
 }
 
 impl Fetcher {
-    pub(crate) fn new(config: FetcherConfig) -> Result<Self, CatalogError> {
-        let policy_list = Arc::clone(&config.allowlist);
+    fn build_client(
+        allowlist: &Arc<RwLock<Allowlist>>,
+        use_env_proxy: bool,
+        connect_timeout: Duration,
+        request_timeout: Duration,
+        proxy_url: Option<&str>,
+    ) -> Result<Client, CatalogError> {
+        let policy_list = Arc::clone(allowlist);
         let policy = redirect::Policy::custom(move |attempt| {
             if attempt.previous().len() >= MAX_REDIRECTS {
                 attempt.error("too many redirects")
@@ -86,24 +95,67 @@ impl Fetcher {
         let mut builder = Client::builder()
             .redirect(policy)
             .user_agent(concat!("Paparats/", env!("CARGO_PKG_VERSION")))
-            .connect_timeout(config.connect_timeout)
-            .timeout(config.request_timeout);
-        if !config.use_env_proxy {
-            builder = builder.no_proxy();
+            .connect_timeout(connect_timeout)
+            .timeout(request_timeout);
+        match proxy_url.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(url) => {
+                let proxy = reqwest::Proxy::all(url)
+                    .map_err(|e| CatalogError::InvalidUrl(format!("proxy: {e}")))?;
+                builder = builder.proxy(proxy);
+            }
+            None if !use_env_proxy => {
+                builder = builder.no_proxy();
+            }
+            None => {}
         }
+        Ok(builder.build()?)
+    }
+
+    pub(crate) fn new(config: FetcherConfig) -> Result<Self, CatalogError> {
+        let client = Self::build_client(
+            &config.allowlist,
+            config.use_env_proxy,
+            config.connect_timeout,
+            config.request_timeout,
+            None,
+        )?;
         Ok(Self {
-            client: builder.build()?,
+            client: RwLock::new(client),
             allowlist: config.allowlist,
+            use_env_proxy: config.use_env_proxy,
+            connect_timeout: config.connect_timeout,
+            request_timeout: config.request_timeout,
             max_bytes: config.max_bytes,
         })
+    }
+
+    /// Replaces the HTTP client with one using `proxy_url` (or system/env defaults when empty).
+    pub(crate) fn set_proxy(&self, proxy_url: Option<&str>) -> Result<(), CatalogError> {
+        let client = Self::build_client(
+            &self.allowlist,
+            self.use_env_proxy,
+            self.connect_timeout,
+            self.request_timeout,
+            proxy_url,
+        )?;
+        let mut guard = self
+            .client
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *guard = client;
+        Ok(())
     }
 
     /// GETs `url`, revalidating with `etag` when given. Only a request that sent `etag` may be
     /// answered with 304.
     pub(crate) async fn get(&self, url: &Url, etag: Option<&str>) -> Result<Fetched, CatalogError> {
         check_url(&self.allowlist, url)?;
-        let mut request = self
+        let client = self
             .client
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let mut request = client
             .get(url.clone())
             .header(ACCEPT, HeaderValue::from_static("application/json"));
         let validator = etag.and_then(|e| HeaderValue::from_str(e).ok());

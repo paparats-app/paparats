@@ -34,6 +34,7 @@ import type {
   ProfilePatch,
   ReportReceipt,
   ReportTarget,
+  RuntimeSettings,
   SelfUpdateCheck,
   Settings,
   SyncOutcome,
@@ -211,6 +212,14 @@ export interface SystemService {
   setAutostart(enabled: boolean): Promise<void>;
   /** Saves a redacted local diagnostic report (never sent over the network) and returns its path. */
   saveDiagnosticReport(): Promise<string>;
+  /** Applies runtime settings (keep downloads, install target, custom folder, proxy) live in the core. */
+  applyRuntimeSettings(settings: RuntimeSettings): Promise<void>;
+  /** Whether the active internet connection is metered. */
+  isMetered(): Promise<boolean>;
+  /** Opens the native folder picker dialog (`null` when cancelled). */
+  pickFolder(initial?: string): Promise<string | null>;
+  /** Shows a native Windows toast notification (best effort). */
+  notify(title: string, body: string, sound: boolean): Promise<void>;
 }
 
 export interface Services {

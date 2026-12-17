@@ -58,6 +58,10 @@ pub const APP_COMMANDS: &[&str] = &[
     // system
     "system_today",
     "system_save_diagnostic_report",
+    "system_apply_settings",
+    "system_is_metered",
+    "system_pick_folder",
+    "system_notify",
     // native shell
     "shell_set_locale",
     "shell_set_minimize_to_tray",

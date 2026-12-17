@@ -65,7 +65,29 @@ pub struct Package {
     pub launch: Option<String>,
 }
 
+impl InstallStrategy {
+    /// Whether this strategy extracts/copies into the per-user portable folder (no installer).
+    pub fn is_portable(&self) -> bool {
+        matches!(self, Self::PortableZip | Self::PortableExe)
+    }
+}
+
 impl Package {
+    /// Whether this package is safe to install silently in the background without prompting for
+    /// elevation or running unverified unsigned installers.
+    pub fn is_safe_for_background_update(&self) -> bool {
+        if self.machine_wide || self.url.is_none() || self.sha256.is_none() {
+            return false;
+        }
+        match self.strategy {
+            InstallStrategy::Simulated => false,
+            InstallStrategy::PortableZip | InstallStrategy::Msix => true,
+            InstallStrategy::Msi
+            | InstallStrategy::ExeSilent { .. }
+            | InstallStrategy::PortableExe => !self.unsigned && self.signer.is_some(),
+        }
+    }
+
     /// A package with no file behind it (mock world, tests).
     pub fn simulated(app_id: impl Into<AppId>, version: impl Into<String>, size_mb: f64) -> Self {
         Self {

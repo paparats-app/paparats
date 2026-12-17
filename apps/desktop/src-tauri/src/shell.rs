@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use paparats_core::{Locale, Settings, ThemePreference, UpdateSchedule};
+use paparats_core::{Locale, RuntimeSettings, Settings, ThemePreference, UpdateSchedule};
 use serde_json::Value;
 
 use crate::deep_link::{self, AuthCallback, DeepLink, DeepLinkTarget};
@@ -202,8 +202,32 @@ pub struct StoredSettings {
     pub theme: ThemePreference,
     /// How often the catalog refreshes in the background.
     pub schedule: UpdateSchedule,
+    /// Automatically install safe background updates when catalog refreshes.
+    pub auto: bool,
+    /// Allow background auto-updates over metered connections.
+    pub metered: bool,
+    /// Notify when updates are ready.
+    pub notify_ready: bool,
+    /// Parallel downloads limit.
+    pub parallel: u8,
     /// Keep downloaded installers after installing.
     pub keep: bool,
+    /// Install for current user only.
+    pub per_user: bool,
+    /// Create desktop shortcuts for portable installs.
+    pub shortcuts: bool,
+    /// Custom install folder (when different from the default placeholder).
+    pub location: String,
+    /// Prefer portable builds when multiple variants exist.
+    pub portable: bool,
+    /// Optional HTTP(S)/SOCKS proxy URL (empty = system default).
+    pub proxy: String,
+    /// Notify when updates are installed.
+    pub n_updates: bool,
+    /// Notify when new apps appear in the catalog.
+    pub n_new: bool,
+    /// Play toast notification sound.
+    pub n_sound: bool,
 }
 
 impl Default for StoredSettings {
@@ -215,7 +239,19 @@ impl Default for StoredSettings {
             startup: defaults.startup,
             theme: defaults.theme,
             schedule: defaults.schedule,
+            auto: defaults.auto,
+            metered: defaults.metered,
+            notify_ready: defaults.notify_ready,
+            parallel: defaults.parallel,
             keep: defaults.keep,
+            per_user: defaults.per_user,
+            shortcuts: defaults.shortcuts,
+            location: defaults.location,
+            portable: defaults.portable,
+            proxy: defaults.proxy,
+            n_updates: defaults.n_updates,
+            n_new: defaults.n_new,
+            n_sound: defaults.n_sound,
         }
     }
 }
@@ -236,8 +272,34 @@ impl StoredSettings {
         pick(map.get("startup"), &mut stored.startup);
         pick(map.get("theme"), &mut stored.theme);
         pick(map.get("schedule"), &mut stored.schedule);
+        pick(map.get("auto"), &mut stored.auto);
+        pick(map.get("metered"), &mut stored.metered);
+        pick(map.get("notifyReady"), &mut stored.notify_ready);
+        pick(map.get("parallel"), &mut stored.parallel);
+        if stored.parallel == 0 {
+            stored.parallel = Settings::default().parallel;
+        }
         pick(map.get("keep"), &mut stored.keep);
+        pick(map.get("perUser"), &mut stored.per_user);
+        pick(map.get("shortcuts"), &mut stored.shortcuts);
+        pick(map.get("location"), &mut stored.location);
+        pick(map.get("portable"), &mut stored.portable);
+        pick(map.get("proxy"), &mut stored.proxy);
+        pick(map.get("nUpdates"), &mut stored.n_updates);
+        pick(map.get("nNew"), &mut stored.n_new);
+        pick(map.get("nSound"), &mut stored.n_sound);
         stored
+    }
+
+    pub fn runtime_settings(&self) -> RuntimeSettings {
+        RuntimeSettings {
+            keep: self.keep,
+            per_user: self.per_user,
+            shortcuts: self.shortcuts,
+            location: self.location.clone(),
+            portable: self.portable,
+            proxy: self.proxy.clone(),
+        }
     }
 
     pub fn read(path: &Path) -> Self {
@@ -506,7 +568,8 @@ mod tests {
                 startup: false,
                 theme: ThemePreference::Light,
                 schedule: UpdateSchedule::Weekly,
-                keep: false,
+                parallel: 4,
+                ..StoredSettings::default()
             }
         );
         // Wrong types and unknown values fall back to the defaults, key by key.

@@ -100,6 +100,8 @@ struct State {
     queue: VecDeque<Entry>,
     concurrency: u8,
     online: bool,
+    target: InstallTarget,
+    keep_downloads: bool,
     next_run: u64,
 }
 
@@ -195,8 +197,6 @@ struct Inner {
     installer: Arc<dyn Installer>,
     observer: Arc<dyn DownloadObserver>,
     runtime: Handle,
-    target: InstallTarget,
-    keep_downloads: bool,
     clock: Clock,
 }
 
@@ -231,14 +231,14 @@ impl DownloadEngine {
                     queue: VecDeque::new(),
                     concurrency: config.concurrency,
                     online: true,
+                    target: config.target,
+                    keep_downloads: config.keep_downloads,
                     next_run: 0,
                 }),
                 transfer,
                 installer,
                 observer,
                 runtime,
-                target: config.target,
-                keep_downloads: config.keep_downloads,
                 clock: config.clock,
             }),
         })
@@ -365,6 +365,17 @@ impl DownloadEngine {
     pub fn is_online(&self) -> bool {
         self.inner.lock().online
     }
+
+    /// Updates whether downloaded files are kept after installing ("Keep installers").
+    pub fn set_keep_downloads(&self, keep: bool) {
+        self.inner.lock().keep_downloads = keep;
+    }
+
+    /// Updates the install target (location, per-user preference, desktop shortcuts) for future
+    /// installations.
+    pub fn set_target(&self, target: InstallTarget) {
+        self.inner.lock().target = target;
+    }
 }
 
 impl Inner {
@@ -453,14 +464,18 @@ impl Inner {
             return;
         }
         let date = (self.clock)();
+        let (target, keep_downloads) = {
+            let s = self.lock();
+            (s.target.clone(), s.keep_downloads)
+        };
         let request = InstallRequest {
             package: &job.package,
             file: output.file.as_deref(),
-            target: &self.target,
+            target: &target,
             date: &date,
         };
         let result = self.installer.install(request, &mut gate).await;
-        if !self.keep_downloads {
+        if !keep_downloads {
             self.discard(&output).await;
         }
         match result {

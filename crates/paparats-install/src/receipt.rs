@@ -35,12 +35,16 @@ pub enum Receipt {
         version: String,
         dir: PathBuf,
         shortcut: Option<PathBuf>,
+        #[serde(default)]
+        desktop_shortcut: Option<PathBuf>,
     },
     /// A single-file program copied into `dir`.
     PortableExe {
         version: String,
         dir: PathBuf,
         shortcut: Option<PathBuf>,
+        #[serde(default)]
+        desktop_shortcut: Option<PathBuf>,
     },
 }
 

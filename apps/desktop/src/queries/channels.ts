@@ -35,6 +35,7 @@ export interface ChannelActions {
   sync(channelId: ChannelId): Promise<SyncOutcome>;
   report(target: ReportTarget, text: string): Promise<ReportReceipt>;
   lookup(address: string): Promise<ChannelLookup>;
+  approveUnsigned(appId: string, channelId: ChannelId): Promise<void>;
 }
 
 export function useChannelActions(): ChannelActions {
@@ -47,7 +48,11 @@ export function useChannelActions(): ChannelActions {
       return subscriptions;
     };
     return {
-      subscribe: (channelId) => write(channels.subscribe(channelId)),
+      async subscribe(channelId) {
+        const subscriptions = await write(channels.subscribe(channelId));
+        void queryClient.invalidateQueries({ queryKey: queryKeys.catalog });
+        return subscriptions;
+      },
       unsubscribe: (channelId) => write(channels.unsubscribe(channelId)),
       setPaused: (channelId, paused) => write(channels.setPaused(channelId, paused)),
       acknowledgeStale: (channelId) => write(channels.acknowledgeStale(channelId)),
@@ -57,11 +62,24 @@ export function useChannelActions(): ChannelActions {
           queryClient.setQueryData<ChannelInfo[]>(queryKeys.channels, (list) =>
             list?.map((c) => (c.id === channelId ? { ...c, synced: outcome.at } : c)),
           );
+          void queryClient.invalidateQueries({ queryKey: queryKeys.catalog });
         }
         return outcome;
       },
       report: (target, text) => channels.report(target, text),
-      lookup: (address) => channels.lookup(address),
+      async lookup(address) {
+        const result = await channels.lookup(address);
+        if (result.kind === "found") {
+          queryClient.setQueryData<ChannelInfo[]>(queryKeys.channels, (list) => {
+            if (!list) return [result.channel];
+            return list.some((c) => c.id === result.channel.id)
+              ? list.map((c) => (c.id === result.channel.id ? result.channel : c))
+              : [...list, result.channel];
+          });
+        }
+        return result;
+      },
+      approveUnsigned: (appId, channelId) => channels.approveUnsigned(appId, channelId),
     };
   }, [channels, queryClient]);
 }

@@ -149,6 +149,21 @@ impl AppState {
         if !flags.is_simulated() {
             tracing::info!(real = ?flags.names(), "real strategies");
         }
+        // Restore any user-added third-party community channels persisted in SQLite.
+        if let Some(remote) = catalog.remote()
+            && let Ok(custom) = storage.custom_channels()
+        {
+            for stored in custom {
+                let entry = paparats_catalog::ChannelEntry {
+                    info: stored.info,
+                    manifest_url: stored.manifest_url,
+                    keys: Vec::new(),
+                };
+                if let Err(e) = remote.register_custom_channel(entry) {
+                    tracing::warn!(channel = %stored.channel_id, error = %e, "skipped invalid custom channel");
+                }
+            }
+        }
         // Real sign-in: the seeded (or stale) snapshot must not claim a session without tokens.
         if let Some(oauth) = auth.real()
             && let Err(e) = oauth.reconcile()

@@ -250,6 +250,9 @@ struct Snapshot {
     catalog: Option<CatalogManifest>,
     platform: Option<PlatformManifest>,
     channels: BTreeMap<ChannelId, ChannelReleases>,
+    /// User-added third-party channels (always `TrustLevel::Community`). Kept separate from
+    /// `directory` so official refreshes never erase them.
+    custom_channels: BTreeMap<ChannelId, ChannelEntry>,
 }
 
 /// A verified official file.
@@ -604,13 +607,54 @@ impl RemoteCatalog {
 
     // -- Channels ------------------------------------------------------------------------------
 
-    /// The directory entry of `channel_id`.
+    /// The directory entry of `channel_id` (official directory first, then user-added community
+    /// channels).
     pub fn directory_entry(&self, channel_id: &str) -> Option<ChannelEntry> {
-        read(&self.snapshot)
-            .directory
+        let snap = read(&self.snapshot);
+        snap.directory
             .as_ref()
             .and_then(|d| d.channels.iter().find(|c| c.info.id == channel_id))
+            .or_else(|| snap.custom_channels.get(channel_id))
             .cloned()
+    }
+
+    /// Registers a user-added third-party community channel (restored from SQLite or discovered
+    /// by URL), always clamped to `TrustLevel::Community` and adding its manifest host to the
+    /// allowlist.
+    pub fn register_custom_channel(&self, mut entry: ChannelEntry) -> Result<(), CatalogError> {
+        if entry.info.id.is_empty() || entry.info.id == paparats_core::OFFICIAL_CHANNEL {
+            return Err(CatalogError::InvalidUrl("reserved channel id".into()));
+        }
+        let url = parse_url(&entry.manifest_url)?;
+        entry.info.trust = TrustLevel::Community;
+        entry.keys.clear();
+        if let Some(host) = url.host_str() {
+            write(&self.allowlist).allow(host);
+        }
+        write(&self.snapshot)
+            .custom_channels
+            .insert(entry.info.id.clone(), entry);
+        Ok(())
+    }
+
+    /// Probes a user-entered third-party channel address (direct HTTPS URL, `owner.github.io/repo`,
+    /// or `github.com/owner/repo`) for a `ChannelEntry` or `ChannelDirectory` descriptor. Always
+    /// returns a `TrustLevel::Community` entry; never modifies the allowlist until registered.
+    pub async fn probe_channel_url(&self, address: &str) -> Result<ChannelEntry, CatalogError> {
+        let candidates = channel_probe_candidates(address)?;
+        let mut last_err = CatalogError::InvalidUrl("no channel descriptor found".into());
+        for url in candidates {
+            match self.fetcher.probe(&url).await {
+                Ok(body) => {
+                    if let Some(entry) = parse_channel_descriptor(&body, &url) {
+                        return Ok(entry);
+                    }
+                    last_err = CatalogError::InvalidUrl("not a Paparats channel descriptor".into());
+                }
+                Err(e) => last_err = e,
+            }
+        }
+        Err(last_err)
     }
 
     /// Opens a channel manifest with the rules of the channel's trust level.
@@ -833,11 +877,18 @@ impl CatalogSource for RemoteCatalog {
     /// outage from the local failure streak (the CDN cannot know whether *this* client reaches a
     /// channel). Channels never synced here keep the published values.
     fn channels(&self) -> Result<Vec<ChannelInfo>, CatalogError> {
-        let entries: Vec<ChannelInfo> = read(&self.snapshot)
+        let snap = read(&self.snapshot);
+        let mut entries: Vec<ChannelInfo> = snap
             .directory
             .as_ref()
             .map(|d| d.channels.iter().map(|e| e.info.clone()).collect())
             .ok_or(CatalogError::Unavailable("channel directory"))?;
+        for custom in snap.custom_channels.values() {
+            if !entries.iter().any(|c| c.id == custom.info.id) {
+                entries.push(custom.info.clone());
+            }
+        }
+        drop(snap);
         let synced = self.storage.channel_sync_dates()?;
         let health = self.storage.channel_health()?;
         Ok(entries
@@ -857,6 +908,93 @@ impl CatalogSource for RemoteCatalog {
             })
             .collect())
     }
+}
+
+/// Expands a user-entered channel address (`https://example.com/channel.json`,
+/// `owner.github.io/repo`, or `github.com/owner/repo`) into candidate descriptor URLs.
+fn channel_probe_candidates(input: &str) -> Result<Vec<Url>, CatalogError> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Err(CatalogError::InvalidUrl("empty address".into()));
+    }
+    let with_scheme = if trimmed.contains("://") {
+        trimmed.to_owned()
+    } else {
+        format!("https://{trimmed}")
+    };
+    let parsed = parse_url(&with_scheme)?;
+    if parsed.host_str().is_some_and(|h| {
+        h.eq_ignore_ascii_case("github.com") || h.eq_ignore_ascii_case("www.github.com")
+    }) {
+        let parts: Vec<&str> = parsed
+            .path_segments()
+            .map(|s| s.filter(|p| !p.is_empty()).collect())
+            .unwrap_or_default();
+        if parts.len() >= 2 {
+            let owner = parts[0].to_ascii_lowercase();
+            let repo = parts[1].trim_end_matches(".git");
+            return Ok(vec![
+                parse_url(&format!("https://{owner}.github.io/{repo}/v1/channel.json"))?,
+                parse_url(&format!(
+                    "https://{owner}.github.io/{repo}/v1/channels.json"
+                ))?,
+                parse_url(&format!("https://{owner}.github.io/{repo}/channel.json"))?,
+            ]);
+        }
+    }
+    if parsed.path().ends_with(".json") {
+        return Ok(vec![parsed]);
+    }
+    let base = if parsed.as_str().ends_with('/') {
+        parsed.clone()
+    } else {
+        parse_url(&format!("{}/", parsed.as_str()))?
+    };
+    let mut urls = Vec::new();
+    for suffix in [
+        "channel.json",
+        "v1/channel.json",
+        "channels.json",
+        "v1/channels.json",
+    ] {
+        if let Ok(u) = base.join(suffix) {
+            urls.push(u);
+        }
+    }
+    Ok(urls)
+}
+
+/// Parses a direct `ChannelEntry` JSON or a `ChannelDirectory` (raw or envelope-wrapped), clamping
+/// `trust` to `TrustLevel::Community` and rejecting the reserved `"paparats"` id.
+fn parse_channel_descriptor(body: &[u8], source_url: &Url) -> Option<ChannelEntry> {
+    let mut entry = if let Ok(e) = serde_json::from_slice::<ChannelEntry>(body) {
+        e
+    } else if let Ok(dir) = serde_json::from_slice::<ChannelDirectory>(body) {
+        dir.channels.into_iter().next()?
+    } else if let Ok(env) = serde_json::from_slice::<ManifestEnvelope>(body) {
+        let opened = open_community(&KeyRing::new(), &env, None).ok()?;
+        if let Ok(e) = serde_json::from_slice::<ChannelEntry>(&opened.payload) {
+            e
+        } else {
+            serde_json::from_slice::<ChannelDirectory>(&opened.payload)
+                .ok()?
+                .channels
+                .into_iter()
+                .next()?
+        }
+    } else {
+        return None;
+    };
+    if entry.info.id.is_empty() || entry.info.id == paparats_core::OFFICIAL_CHANNEL {
+        return None;
+    }
+    // Resolve a relative manifest URL against the descriptor URL, then validate scheme.
+    let resolved = source_url.join(&entry.manifest_url).ok()?;
+    parse_url(resolved.as_str()).ok()?;
+    entry.manifest_url = resolved.to_string();
+    entry.info.trust = TrustLevel::Community;
+    entry.keys.clear();
+    Some(entry)
 }
 
 #[cfg(test)]
@@ -981,5 +1119,47 @@ mod tests {
         send(&remote.refresh("2026-09-15"));
         send(&remote.sync_channel("kvetka", "2026-09-15"));
         send(&remote.sync_channels(&[], "2026-09-15"));
+    }
+
+    #[test]
+    fn probe_candidates_handle_github_and_direct_urls() {
+        let gh = channel_probe_candidates("github.com/Acme/My-Channel").unwrap();
+        assert_eq!(
+            gh[0].as_str(),
+            "https://acme.github.io/My-Channel/v1/channel.json"
+        );
+        let direct = channel_probe_candidates("https://tools.example/channel.json").unwrap();
+        assert_eq!(direct.len(), 1);
+        assert_eq!(direct[0].as_str(), "https://tools.example/channel.json");
+        assert!(channel_probe_candidates("http://insecure.example/channel.json").is_err());
+    }
+
+    #[test]
+    fn third_party_descriptors_always_clamp_to_community_trust() {
+        let raw = serde_json::json!({
+            "id": "indie",
+            "name": "Indie",
+            "kind": "developer",
+            "trust": "official",
+            "author": "Alex",
+            "addr": "indie.example/channel",
+            "handle": "@indie",
+            "tint": "#123456",
+            "mono": "In",
+            "subscribers": 0,
+            "synced": null,
+            "files": "author",
+            "support": "indie.example/issues",
+            "desc": { "en": "Tools", "be": "Інструменты", "ru": "Инструменты" },
+            "reviewed": null,
+            "outage": null,
+            "manifestUrl": "releases.json",
+            "keys": [{"id": "fake", "publicKey": "abc"}]
+        });
+        let source = Url::parse("https://indie.example/v1/channel.json").unwrap();
+        let entry = parse_channel_descriptor(&serde_json::to_vec(&raw).unwrap(), &source).unwrap();
+        assert_eq!(entry.info.trust, TrustLevel::Community);
+        assert!(entry.keys.is_empty());
+        assert_eq!(entry.manifest_url, "https://indie.example/v1/releases.json");
     }
 }

@@ -191,3 +191,11 @@
   flex: 1;
   min-width: 0;
 }
+
+.errorActions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--sp-4);
+  flex: none;
+}

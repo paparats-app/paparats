@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-channels-approve-unsigned"
+description = "Enables the channels_approve_unsigned command without any pre-configured scope."
+commands.allow = ["channels_approve_unsigned"]
+
+[[permission]]
+identifier = "deny-channels-approve-unsigned"
+description = "Denies the channels_approve_unsigned command without any pre-configured scope."
+commands.deny = ["channels_approve_unsigned"]

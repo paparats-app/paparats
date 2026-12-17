@@ -2,10 +2,18 @@
 
 use std::collections::BTreeMap;
 
-use paparats_core::{ChannelId, ChannelSubscription, IsoDate};
-use rusqlite::{Connection, Transaction, params};
+use paparats_core::{ChannelId, ChannelInfo, ChannelSubscription, IsoDate};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
-use crate::{Result, Storage, StorageError};
+use crate::{Result, Storage, StorageError, from_json, to_json};
+
+/// A user-added third-party community channel persisted locally.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredCustomChannel {
+    pub channel_id: ChannelId,
+    pub manifest_url: String,
+    pub info: ChannelInfo,
+}
 
 fn subscriptions(conn: &Connection) -> Result<Vec<ChannelSubscription>> {
     let mut stmt = conn.prepare(
@@ -122,6 +130,105 @@ impl Storage {
             Ok(())
         })
     }
+
+    /// Saves or updates a user-added third-party channel discovered by URL.
+    pub fn save_custom_channel(&self, channel: &StoredCustomChannel) -> Result<()> {
+        let info_json = to_json(&channel.info)?;
+        self.with_tx(|tx| {
+            tx.execute(
+                "INSERT INTO custom_channels (channel_id, manifest_url, info_json)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT(channel_id) DO UPDATE SET
+                     manifest_url = excluded.manifest_url,
+                     info_json = excluded.info_json",
+                params![channel.channel_id, channel.manifest_url, info_json],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Every user-added third-party channel stored locally.
+    pub fn custom_channels(&self) -> Result<Vec<StoredCustomChannel>> {
+        self.read(|c| {
+            let mut stmt = c.prepare(
+                "SELECT channel_id, manifest_url, info_json FROM custom_channels ORDER BY channel_id",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?;
+            let mut out = Vec::new();
+            for row in rows {
+                let (channel_id, manifest_url, info_json) = row?;
+                out.push(StoredCustomChannel {
+                    channel_id,
+                    manifest_url,
+                    info: from_json(&info_json)?,
+                });
+            }
+            Ok(out)
+        })
+    }
+
+    /// Removes a user-added custom channel record.
+    pub fn remove_custom_channel(&self, channel_id: &str) -> Result<()> {
+        self.with_tx(|tx| {
+            tx.execute(
+                "DELETE FROM custom_channels WHERE channel_id = ?1",
+                [channel_id],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Records the user's explicit approval to install an unsigned binary for this exact
+    /// `(app_id, channel_id, version, sha256)` tuple from a community channel.
+    pub fn approve_unsigned(
+        &self,
+        app_id: &str,
+        channel_id: &str,
+        version: &str,
+        sha256: &str,
+    ) -> Result<()> {
+        self.with_tx(|tx| {
+            tx.execute(
+                "INSERT INTO unsigned_approvals (app_id, channel_id, version, sha256)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(app_id) DO UPDATE SET
+                     channel_id = excluded.channel_id,
+                     version = excluded.version,
+                     sha256 = excluded.sha256",
+                params![app_id, channel_id, version, sha256.to_ascii_lowercase()],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Returns `true` only when the user explicitly approved this exact unsigned binary hash and
+    /// version from `channel_id`.
+    pub fn is_unsigned_approved(
+        &self,
+        app_id: &str,
+        channel_id: &str,
+        version: &str,
+        sha256: &str,
+    ) -> Result<bool> {
+        let lower = sha256.to_ascii_lowercase();
+        self.read(|c| {
+            let found: Option<(String, String, String)> = c
+                .query_row(
+                    "SELECT channel_id, version, sha256 FROM unsigned_approvals WHERE app_id = ?1",
+                    [app_id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?;
+            Ok(found
+                .is_some_and(|(ch, ver, hash)| ch == channel_id && ver == version && hash == lower))
+        })
+    }
 }
 
 #[cfg(test)]
@@ -184,5 +291,57 @@ mod tests {
             .unwrap();
         let dates = s.channel_sync_dates().unwrap();
         assert_eq!(dates.get("kvetka").map(String::as_str), Some("2026-09-16"));
+    }
+
+    #[test]
+    fn custom_channels_and_unsigned_approvals_round_trip() {
+        let s = seeded();
+        let info: ChannelInfo = serde_json::from_value(serde_json::json!({
+            "id": "indie",
+            "name": "Indie Tools",
+            "kind": "developer",
+            "trust": "community",
+            "author": "Alex",
+            "addr": "indie.example/channel",
+            "handle": "@indie",
+            "tint": "#2a9d8f",
+            "mono": "IT",
+            "subscribers": 0,
+            "synced": null,
+            "files": "author",
+            "support": "indie.example/issues",
+            "desc": { "en": "Tools", "be": "Інструменты", "ru": "Инструменты" },
+            "reviewed": null,
+            "outage": null
+        }))
+        .unwrap();
+        let entry = StoredCustomChannel {
+            channel_id: "indie".into(),
+            manifest_url: "https://indie.example/releases.json".into(),
+            info,
+        };
+        s.save_custom_channel(&entry).unwrap();
+        assert_eq!(s.custom_channels().unwrap(), vec![entry]);
+        s.remove_custom_channel("indie").unwrap();
+        assert!(s.custom_channels().unwrap().is_empty());
+
+        let hash = "ab".repeat(32);
+        assert!(
+            !s.is_unsigned_approved("tool", "indie", "1.0.0", &hash)
+                .unwrap()
+        );
+        s.approve_unsigned("tool", "indie", "1.0.0", &hash).unwrap();
+        assert!(
+            s.is_unsigned_approved("tool", "indie", "1.0.0", &hash)
+                .unwrap()
+        );
+        assert!(
+            !s.is_unsigned_approved("tool", "indie", "1.0.1", &hash)
+                .unwrap()
+        );
+        assert!(
+            !s.is_unsigned_approved("tool", "other", "1.0.0", &hash)
+                .unwrap()
+        );
     }
 }

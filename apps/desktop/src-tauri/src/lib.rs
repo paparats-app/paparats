@@ -99,6 +99,7 @@ pub fn specta_builder<R: tauri::Runtime>() -> Builder<R> {
             commands::channels_acknowledge_stale,
             commands::channels_sync,
             commands::channels_report,
+            commands::channels_approve_unsigned,
             // ideas
             commands::ideas_get,
             commands::ideas_vote,

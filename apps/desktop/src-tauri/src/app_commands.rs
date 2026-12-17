@@ -41,6 +41,7 @@ pub const APP_COMMANDS: &[&str] = &[
     "channels_acknowledge_stale",
     "channels_sync",
     "channels_report",
+    "channels_approve_unsigned",
     // ideas
     "ideas_get",
     "ideas_vote",

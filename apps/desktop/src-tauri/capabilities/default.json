@@ -57,6 +57,7 @@
     "allow-channels-acknowledge-stale",
     "allow-channels-sync",
     "allow-channels-report",
+    "allow-channels-approve-unsigned",
     "allow-ideas-get",
     "allow-ideas-vote",
     "allow-ideas-propose",

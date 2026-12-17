@@ -33,12 +33,68 @@ impl AppState {
     }
 
     /// Looks a channel up by address, host or `@handle` (the prototype's `lookupChannel`).
-    pub fn lookup_channel(&self, address: &str) -> AppResult<ChannelLookup> {
-        Ok(rules::lookup(
+    /// With the remote catalog, an address that is not in the official directory and looks like a
+    /// third-party HTTPS/GitHub channel URL is probed directly and registered as `Community`.
+    pub async fn lookup_channel(&self, address: &str) -> AppResult<ChannelLookup> {
+        let local = rules::lookup(
             &self.channels_now()?,
             &self.storage.subscriptions()?,
             address,
-        ))
+        );
+        if !matches!(local, ChannelLookup::NotFound) {
+            return Ok(local);
+        }
+        let trimmed = address.trim();
+        let looks_like_url = trimmed.contains("://")
+            || (trimmed.contains('.') && !trimmed.starts_with('@') && !trimmed.contains(' '));
+        if looks_like_url
+            && let Some(remote) = self.catalog.remote()
+            && let Ok(entry) = remote.probe_channel_url(trimmed).await
+        {
+            let channel_id = entry.info.id.clone();
+            let stored = paparats_storage::StoredCustomChannel {
+                channel_id: channel_id.clone(),
+                manifest_url: entry.manifest_url.clone(),
+                info: entry.info.clone(),
+            };
+            if remote.register_custom_channel(entry).is_ok() {
+                let _ = self.storage.save_custom_channel(&stored);
+                let subs = self.storage.subscriptions()?;
+                if subs.iter().any(|s| s.channel_id == channel_id) {
+                    return Ok(ChannelLookup::AlreadySubscribed {
+                        channel: stored.info,
+                    });
+                }
+                return Ok(ChannelLookup::Found {
+                    channel: stored.info,
+                });
+            }
+        }
+        Ok(ChannelLookup::NotFound)
+    }
+
+    /// Records the user's explicit consent to install the currently synced unsigned binary of
+    /// `app_id` from a `Community` channel (pinned to its exact version and SHA-256).
+    pub fn approve_unsigned_package(&self, app_id: &str, channel_id: &str) -> AppResult<()> {
+        let channel = self.channel(channel_id)?;
+        if channel.trust != TrustLevel::Community {
+            return Err(AppError::invalid(
+                "unsigned binaries can only be approved for community channels",
+            ));
+        }
+        let Some(found) = self.source_package(app_id) else {
+            return Err(AppError::not_found(format!("package {app_id}")));
+        };
+        if found.channel_id != channel_id {
+            return Err(AppError::invalid("app does not resolve to this channel"));
+        }
+        let Some(sha256) = found.package.sha256.as_deref() else {
+            return Err(AppError::invalid("package has no SHA-256"));
+        };
+        self.storage
+            .approve_unsigned(app_id, channel_id, &found.package.version, sha256)?;
+        tracing::warn!(app = %app_id, channel = %channel_id, "user approved unsigned community package");
+        Ok(())
     }
 
     /// Follows a channel (`notFound` for an unknown one). Community channels are confirmed by
@@ -161,18 +217,23 @@ mod tests {
     async fn lookup_follows_the_prototype() {
         let (s, _) = state();
         assert!(matches!(
-            s.lookup_channel("https://www.Vitrazh.Example/paparats/").unwrap(),
+            s.lookup_channel("https://www.Vitrazh.Example/paparats/")
+                .await
+                .unwrap(),
             ChannelLookup::Found { channel } if channel.id == "vitrazh"
         ));
         assert!(matches!(
-            s.lookup_channel("@kvetka").unwrap(),
+            s.lookup_channel("@kvetka").await.unwrap(),
             ChannelLookup::AlreadySubscribed { channel } if channel.id == "kvetka"
         ));
         assert_eq!(
-            s.lookup_channel("nothing.here").unwrap(),
+            s.lookup_channel("nothing.here").await.unwrap(),
             ChannelLookup::NotFound
         );
-        assert_eq!(s.lookup_channel("  ").unwrap(), ChannelLookup::NotFound);
+        assert_eq!(
+            s.lookup_channel("  ").await.unwrap(),
+            ChannelLookup::NotFound
+        );
     }
 
     #[tokio::test]

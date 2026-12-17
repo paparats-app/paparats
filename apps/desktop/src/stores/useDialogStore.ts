@@ -10,6 +10,7 @@ export type DialogState =
   | { kind: "suggestIdea"; appId?: AppId }
   | { kind: "releaseIdea"; ideaId: string }
   | { kind: "confirmUninstall"; appId: AppId }
+  | { kind: "confirmUnsigned"; appId: AppId; channelId: ChannelId }
   | { kind: "proxy" }
   | { kind: "collection"; collectionId?: string }
   | { kind: "bundle" };

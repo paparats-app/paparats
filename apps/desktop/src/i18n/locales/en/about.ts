@@ -14,6 +14,7 @@ export const about = {
   docs: "Documentation",
   support: "Get support",
   report: "Report an issue",
+  suggestApp: "Suggest an app",
   copyright: "© 2026 Paparats contributors. MIT License.",
   terms: "Terms of Service",
   privacyPolicy: "Privacy Policy",

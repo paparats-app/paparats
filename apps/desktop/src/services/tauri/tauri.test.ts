@@ -232,6 +232,12 @@ describe("tauri adapters: commands", () => {
       "channels_report",
       { target, text: "Crashes on start" },
     ],
+    [
+      "channels.approveUnsigned",
+      (s) => s.channels.approveUnsigned("obsidian", "fossfriends"),
+      "channels_approve_unsigned",
+      { appId: "obsidian", channelId: "fossfriends" },
+    ],
     ["ideas.getIdeas", (s) => s.ideas.getIdeas(), "ideas_get", {}],
     ["ideas.vote", (s) => s.ideas.vote("clip"), "ideas_vote", { ideaId: "clip" }],
     ["ideas.propose", (s) => s.ideas.propose(draft), "ideas_propose", { draft }],

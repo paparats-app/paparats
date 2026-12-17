@@ -51,6 +51,11 @@ export const app: LocaleCatalog<typeof En> = {
   byPaparatsAuthor: "Ад аўтара Paparats",
   unsignedNote:
     "Аўтар не падпісвае ўсталёўшчык. Paparats правярае файл па SHA-256, замацаваным у каталогу.",
+  allowUnsigned: "Дазволіць без подпісу",
+  confirmUnsignedTitle: "Усталяваць {{app}} без подпісу?",
+  confirmUnsignedBody:
+    "{{app}} паходзіць з канала супольнасці {{channel}} і не падпісана выдаўцом. Paparats усё роўна праверыць SHA-256 файла па маніфесце канала толькі для гэтай версіі.",
+  confirmUnsignedAction: "Дазволіць і ўсталяваць",
   needsAdminNote: "Усталёўшчык просіць правы адміністратара.",
   project: "Праект",
   repository: "Рэпазіторый",

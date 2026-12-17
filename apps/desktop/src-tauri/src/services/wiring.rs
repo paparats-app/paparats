@@ -9,15 +9,64 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use paparats_account::Auth;
-use paparats_catalog::{CatalogBackend, CatalogSource, EmbeddedCatalog};
-use paparats_core::InstallStrategy;
+use paparats_catalog::{CatalogBackend, CatalogSource, EmbeddedCatalog, rules};
+use paparats_core::{InstallStrategy, Package, TrustLevel};
 use paparats_download::{
     DownloadError, HttpTransfer, HttpTransferConfig, Job, ProgressFn, SimulatedTransfer, Transfer,
     TransferOutput,
 };
-use paparats_install::{BoxFuture, Gate, Installer, SimulatedInstaller, StrictTrust};
+use paparats_install::{BoxFuture, Gate, Installer, PackageTrust, SimulatedInstaller, TrustSource};
 use paparats_inventory::{Inventory, KnownFolders};
 use paparats_storage::Storage;
+
+/// Resolves each package's source channel trust level and checks whether the user explicitly
+/// approved an unsigned binary for that exact community package hash and version.
+pub struct CatalogTrustSource {
+    catalog: CatalogBackend,
+    storage: Arc<Storage>,
+}
+
+impl CatalogTrustSource {
+    pub fn new(catalog: CatalogBackend, storage: Arc<Storage>) -> Self {
+        Self { catalog, storage }
+    }
+}
+
+impl TrustSource for CatalogTrustSource {
+    fn trust(&self, package: &Package) -> PackageTrust {
+        let Ok(catalog) = self.catalog.catalog() else {
+            return PackageTrust::STRICT;
+        };
+        let Some(app) = catalog.apps.iter().find(|a| a.id == package.app_id) else {
+            return PackageTrust::STRICT;
+        };
+        let Ok(subscriptions) = self.storage.subscriptions() else {
+            return PackageTrust::STRICT;
+        };
+        let Ok(channels) = self.catalog.channels() else {
+            return PackageTrust::STRICT;
+        };
+        let source_id = rules::resolve_source(app, &subscriptions, &channels);
+        let channel_trust = channels
+            .iter()
+            .find(|c| c.id == source_id)
+            .map_or(TrustLevel::Official, |c| c.trust);
+        let unsigned_accepted = if channel_trust == TrustLevel::Community {
+            package.sha256.as_deref().is_some_and(|sha| {
+                self.storage
+                    .is_unsigned_approved(&package.app_id, &source_id, &package.version, sha)
+                    .unwrap_or(false)
+            })
+        } else {
+            false
+        };
+        PackageTrust {
+            channel: channel_trust,
+            unsigned_accepted,
+            pinned_unsigned: false,
+        }
+    }
+}
 
 use crate::error::AppResult;
 use crate::flags::{CatalogEnv, RealFlags};
@@ -130,8 +179,11 @@ impl Strategies {
         let apps = catalog.catalog().map(|c| c.apps).unwrap_or_default();
         let inventory = paparats_inventory::from_flags(flags.inventory, Arc::clone(storage), &apps);
 
-        // No UI accepts unsigned binaries yet, so every EXE/MSI must carry a trusted signature.
-        let installer = match paparats_install::from_flags(flags.install, Arc::new(StrictTrust)) {
+        let trust: Arc<dyn TrustSource> = Arc::new(CatalogTrustSource::new(
+            catalog.clone(),
+            Arc::clone(storage),
+        ));
+        let installer = match paparats_install::from_flags(flags.install, trust) {
             Ok(installer) => installer,
             Err(e) => {
                 tracing::error!(error = %e, "PAPARATS_REAL=install: the installer cannot start; installs stay simulated");
@@ -359,5 +411,67 @@ mod tests {
         assert!(catalog.apps.len() >= 50, "{} apps", catalog.apps.len());
         assert!(catalog.apps.iter().all(|app| app.source.is_some()));
         assert!(!s.catalog.platform().unwrap().features.pro);
+    }
+
+    #[test]
+    fn catalog_trust_source_honours_community_unsigned_approvals_only() {
+        let storage = Arc::new(Storage::open_in_memory().unwrap());
+        storage.seed_from_fixtures().unwrap();
+        let catalog = CatalogBackend::Embedded(Arc::new(EmbeddedCatalog::load().unwrap()));
+        let trust_source = CatalogTrustSource::new(catalog, Arc::clone(&storage));
+        let hash = "ab".repeat(32);
+
+        // Subscribe to every community channel and pick an app that actually resolves to one
+        // (apps also offered by Official/Verified channels stay on those per the source rule).
+        let channels = trust_source.catalog.channels().unwrap();
+        for ch in channels.iter().filter(|c| c.trust == TrustLevel::Community) {
+            storage.subscribe(&ch.id).unwrap();
+        }
+        let subs = storage.subscriptions().unwrap();
+        let (community_app, community_ch_id) = trust_source
+            .catalog
+            .catalog()
+            .unwrap()
+            .apps
+            .into_iter()
+            .find_map(|a| {
+                let src = paparats_catalog::rules::resolve_source(&a, &subs, &channels);
+                channels
+                    .iter()
+                    .find(|c| c.id == src && c.trust == TrustLevel::Community)
+                    .map(|c| (a, c.id.clone()))
+            })
+            .unwrap();
+
+        let pkg = Package {
+            app_id: community_app.id.clone(),
+            version: community_app.version.clone(),
+            sha256: Some(hash.clone()),
+            ..Package::simulated(&community_app.id, &community_app.version, 1.0)
+        };
+        assert!(!trust_source.trust(&pkg).allows_unsigned());
+        storage
+            .approve_unsigned(
+                &community_app.id,
+                &community_ch_id,
+                &community_app.version,
+                &hash,
+            )
+            .unwrap();
+        let resolved = trust_source.trust(&pkg);
+        assert_eq!(resolved.channel, TrustLevel::Community);
+        assert!(resolved.allows_unsigned());
+
+        // Official apps never get the community waiver even if someone inserts an approval row.
+        let official_pkg = Package {
+            app_id: "obsidian".into(),
+            version: "1.8.10".into(),
+            sha256: Some(hash.clone()),
+            ..Package::simulated("obsidian", "1.8.10", 1.0)
+        };
+        storage
+            .approve_unsigned("obsidian", "paparats", "1.8.10", &hash)
+            .unwrap();
+        assert!(!trust_source.trust(&official_pkg).allows_unsigned());
     }
 }

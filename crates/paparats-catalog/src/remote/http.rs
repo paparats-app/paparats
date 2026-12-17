@@ -191,6 +191,52 @@ impl Fetcher {
         }
         Ok(Fetched::Fresh { body, etag })
     }
+
+    /// Probes a user-entered third-party channel descriptor URL over HTTPS (or loopback HTTP)
+    /// without mutating the shared allowlist. Respects `max_bytes` and current proxy settings.
+    pub(crate) async fn probe(&self, url: &Url) -> Result<Vec<u8>, CatalogError> {
+        check_scheme(url)?;
+        let policy = redirect::Policy::custom(move |attempt| {
+            if attempt.previous().len() >= 3 {
+                attempt.error("too many redirects")
+            } else if check_scheme(attempt.url()).is_ok() {
+                attempt.follow()
+            } else {
+                attempt.error("redirect to an insecure scheme")
+            }
+        });
+        let mut builder = Client::builder()
+            .redirect(policy)
+            .user_agent(concat!("Paparats/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(self.connect_timeout)
+            .timeout(self.request_timeout);
+        if !self.use_env_proxy {
+            builder = builder.no_proxy();
+        }
+        let client = builder.build()?;
+        let mut response = client
+            .get(url.clone())
+            .header(ACCEPT, HeaderValue::from_static("application/json"))
+            .send()
+            .await?;
+        let status = response.status();
+        if status != StatusCode::OK {
+            return Err(CatalogError::Http(status.as_u16()));
+        }
+        let limit = self.max_bytes;
+        if response.content_length().is_some_and(|len| len > limit) {
+            return Err(CatalogError::TooLarge { limit });
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            let len = u64::try_from(body.len() + chunk.len()).unwrap_or(u64::MAX);
+            if len > limit {
+                return Err(CatalogError::TooLarge { limit });
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(body)
+    }
 }
 
 #[cfg(test)]

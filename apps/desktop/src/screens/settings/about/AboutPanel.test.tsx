@@ -171,4 +171,23 @@ describe("AboutPanel", () => {
     expect(screen.getByText("Поддержка независимых разработчиков")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Политика конфиденциальности" })).toBeInTheDocument();
   });
+
+  it("shows the GitHub Suggest an app bridge when hosted Ideas are disabled", async () => {
+    const services = createTestServices();
+    const base = await services.catalog.getPlatform();
+    vi.spyOn(services.catalog, "getPlatform").mockResolvedValue({
+      ...base,
+      features: { pro: false, account: false, ideas: false, channels: true, reviews: false },
+    });
+    const open = vi.spyOn(services.system, "openExternal");
+    const user = userEvent.setup();
+    await openAbout(services);
+    const link = screen.getByRole("link", { name: "Suggest an app" });
+    expect(link).toHaveAttribute(
+      "href",
+      "https://github.com/paparats-app/catalog/issues/new/choose",
+    );
+    await user.click(link);
+    expect(open).toHaveBeenCalledWith("https://github.com/paparats-app/catalog/issues/new/choose");
+  });
 });

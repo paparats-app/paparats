@@ -220,7 +220,7 @@ pub async fn channels_get_subscriptions(state: St<'_>) -> AppResult<Vec<ChannelS
 #[tauri::command]
 #[specta::specta]
 pub async fn channels_lookup(state: St<'_>, address: String) -> AppResult<ChannelLookup> {
-    state.lookup_channel(&address)
+    state.lookup_channel(&address).await
 }
 
 #[tauri::command]
@@ -274,6 +274,16 @@ pub async fn channels_report(
     text: String,
 ) -> AppResult<ReportReceipt> {
     state.report_problem(&target, &text)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn channels_approve_unsigned(
+    state: St<'_>,
+    app_id: String,
+    channel_id: String,
+) -> AppResult<()> {
+    state.approve_unsigned_package(&app_id, &channel_id)
 }
 
 // --- ideas ---------------------------------------------------------------------------------

@@ -24,6 +24,9 @@ export const ABOUT_LINKS: ReadonlyArray<{
   { id: "report", url: `${REPO}/issues` },
 ];
 
+/** Zero-server community bridge for app suggestions when the hosted Ideas backend is off. */
+export const SUGGEST_APP_URL = "https://github.com/paparats-app/catalog/issues/new/choose";
+
 /** Footer: Privacy Policy and the License (Paparats has no terms of service to show). */
 export const LEGAL_LINKS: ReadonlyArray<{
   id: "terms" | "privacyPolicy" | "licenses";

@@ -1,6 +1,6 @@
 import { commands } from "@/bindings";
 import type { ChannelService } from "../contracts";
-import { unwrap } from "./result";
+import { unwrap, unwrapVoid } from "./result";
 
 export function createTauriChannelService(): ChannelService {
   return {
@@ -13,5 +13,7 @@ export function createTauriChannelService(): ChannelService {
     acknowledgeStale: (channelId) => unwrap(commands.channelsAcknowledgeStale(channelId)),
     sync: (channelId) => unwrap(commands.channelsSync(channelId)),
     report: (target, text) => unwrap(commands.channelsReport(target, text)),
+    approveUnsigned: (appId, channelId) =>
+      unwrapVoid(commands.channelsApproveUnsigned(appId, channelId)),
   };
 }

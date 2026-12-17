@@ -294,7 +294,7 @@ pub fn assemble(
             pro: false,
             account: false,
             ideas: false,
-            channels: false,
+            channels: true,
             reviews: false,
         },
     };

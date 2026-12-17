@@ -79,6 +79,8 @@ export const commands = {
     typedError<SyncOutcome, AppError>(__TAURI_INVOKE("channels_sync", { channelId })),
   channelsReport: (target: ReportTarget, text: string) =>
     typedError<ReportReceipt, AppError>(__TAURI_INVOKE("channels_report", { target, text })),
+  channelsApproveUnsigned: (appId: string, channelId: string) =>
+    typedError<null, AppError>(__TAURI_INVOKE("channels_approve_unsigned", { appId, channelId })),
   ideasGet: () => typedError<Idea[], AppError>(__TAURI_INVOKE("ideas_get")),
   ideasVote: (ideaId: string) =>
     typedError<Idea, AppError>(__TAURI_INVOKE("ideas_vote", { ideaId })),

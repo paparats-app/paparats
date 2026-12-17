@@ -23,6 +23,7 @@
 
 mod build;
 mod github;
+mod init_channel;
 mod lock;
 mod resolve;
 mod scan;
@@ -104,7 +105,7 @@ struct Args {
 fn parse(args: &[String]) -> Result<Args, BotError> {
     let usage = || {
         BotError::Usage(
-            "usage: catalog-bot validate|resolve|build|smoke|check-urls <catalog-dir> [--only id] \
+            "usage: catalog-bot validate|resolve|build|smoke|check-urls|init-channel <dir> [--only id] \
              [--summary f.md] [--out dir] [--base-url url] [--unsigned] [--quarantine-hours n]"
                 .into(),
         )
@@ -148,6 +149,14 @@ fn parse(args: &[String]) -> Result<Args, BotError> {
 }
 
 async fn run(args: Args) -> Result<(), BotError> {
+    if args.command == "init-channel" {
+        let created = init_channel::run(&args.dir)?;
+        println!(
+            "initialized Paparats channel starter kit in {} ({created} file(s) written)",
+            args.dir.display()
+        );
+        return Ok(());
+    }
     let catalog = spec::load(&args.dir)?;
     let lock_path = args.dir.join("lock.json");
     match args.command.as_str() {

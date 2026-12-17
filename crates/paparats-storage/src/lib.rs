@@ -19,6 +19,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
+pub use channels::StoredCustomChannel;
 pub use error::StorageError;
 pub use manifest_cache::{CachedManifest, ChannelHealth};
 pub use schema::SCHEMA_VERSION;

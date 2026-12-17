@@ -17,6 +17,7 @@ export const about: LocaleCatalog<typeof En> = {
   docs: "Дакументацыя",
   support: "Падтрымка",
   report: "Паведаміць пра праблему",
+  suggestApp: "Прапанаваць праграму",
   copyright: "© 2026 удзельнікі Paparats. Ліцэнзія MIT.",
   terms: "Умовы карыстання",
   privacyPolicy: "Палітыка прыватнасці",

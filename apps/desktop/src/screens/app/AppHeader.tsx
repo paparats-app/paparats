@@ -12,7 +12,8 @@ import { useAppAction, useChannelContext, useFeatures, useLocale } from "@/hooks
 import { useFormat, type Format } from "@/i18n/format";
 import { useLibrary, useLibraryActions } from "@/queries";
 import { useDownloadStatus } from "@/screens/shared";
-import type { App } from "@/services/types";
+import type { App, ChannelInfo } from "@/services/types";
+import { useDialogStore } from "@/stores/useDialogStore";
 import { useDownloadsStore } from "@/stores/useDownloadsStore";
 import styles from "./AppHeader.module.css";
 
@@ -114,13 +115,21 @@ export function AppHeader({ app }: { app: App }) {
           </div>
         )}
       </div>
-      <AppActionPanel app={app} format={format} />
+      <AppActionPanel app={app} format={format} source={source} />
     </header>
   );
 }
 
 /** The split action (primary + favourite), then the progress bar and status, or the sub line. */
-function AppActionPanel({ app, format }: { app: App; format: Format }) {
+function AppActionPanel({
+  app,
+  format,
+  source,
+}: {
+  app: App;
+  format: Format;
+  source?: ChannelInfo;
+}) {
   const { t } = useTranslation();
   const action = useAppAction(app);
   const favorites = useLibrary().data?.favorites;
@@ -130,6 +139,7 @@ function AppActionPanel({ app, format }: { app: App; format: Format }) {
   const status = useDownloadStatus(app, action.state, action.progress);
   const error = useDownloadsStore((s) => s.errors[app.id]);
   const clearError = useDownloadsStore((s) => s.clearError);
+  const openDialog = useDialogStore((s) => s.open);
 
   return (
     <div className={styles.aside}>
@@ -161,16 +171,29 @@ function AppActionPanel({ app, format }: { app: App; format: Format }) {
           <span className={styles.errorText}>
             {t(`common.downloadErrors.${error.code}`, { app: app.name })}
           </span>
-          <button
-            type="button"
-            className={styles.cancel}
-            onClick={() => {
-              clearError(app.id);
-              action.run();
-            }}
-          >
-            {t("common.retry")}
-          </button>
+          <div className={styles.errorActions}>
+            {error.code === "unsigned" && source?.trust === "community" && (
+              <button
+                type="button"
+                className={styles.cancel}
+                onClick={() =>
+                  openDialog({ kind: "confirmUnsigned", appId: app.id, channelId: source.id })
+                }
+              >
+                {t("app.allowUnsigned")}
+              </button>
+            )}
+            <button
+              type="button"
+              className={styles.cancel}
+              onClick={() => {
+                clearError(app.id);
+                action.run();
+              }}
+            >
+              {t("common.retry")}
+            </button>
+          </div>
         </div>
       ) : (
         <div className={styles.sub}>

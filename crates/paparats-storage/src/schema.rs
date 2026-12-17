@@ -71,6 +71,21 @@ const MIGRATIONS: &[&str] = &[
         last_failure  TEXT NOT NULL
     );
     ",
+    // 3 — 0.5 third-party channels: user-added community channel URLs and per-package unsigned
+    // binary approvals.
+    "
+    CREATE TABLE custom_channels (
+        channel_id   TEXT PRIMARY KEY NOT NULL,
+        manifest_url TEXT NOT NULL,
+        info_json    TEXT NOT NULL
+    );
+    CREATE TABLE unsigned_approvals (
+        app_id     TEXT PRIMARY KEY NOT NULL,
+        channel_id TEXT NOT NULL,
+        version    TEXT NOT NULL,
+        sha256     TEXT NOT NULL
+    );
+    ",
 ];
 
 /// The schema version this build creates and understands.

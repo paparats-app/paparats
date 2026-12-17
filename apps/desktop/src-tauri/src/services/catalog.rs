@@ -19,6 +19,8 @@ impl AppState {
         self.catalog_ready().await;
         let mut platform = self.catalog.platform()?;
         env!("CARGO_PKG_VERSION").clone_into(&mut platform.about.version);
+        // Third-party HTTPS/GitHub channels run locally without a Paparats backend server.
+        platform.features.channels = true;
         Ok(platform)
     }
 }

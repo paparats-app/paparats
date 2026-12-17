@@ -3,6 +3,7 @@ import { AddChannelDialog } from "./dialogs/AddChannelDialog";
 import { BundleDialog } from "./dialogs/BundleDialog";
 import { CollectionDialog } from "./dialogs/CollectionDialog";
 import { ConfirmUninstallDialog } from "./dialogs/ConfirmUninstallDialog";
+import { ConfirmUnsignedDialog } from "./dialogs/ConfirmUnsignedDialog";
 import { PlanDialog } from "./dialogs/PlanDialog";
 import { ProxyDialog } from "./dialogs/ProxyDialog";
 import { ReleaseIdeaDialog } from "./dialogs/ReleaseIdeaDialog";
@@ -36,6 +37,8 @@ function renderDialog(dialog: DialogState) {
       return <SuggestIdeaDialog appId={dialog.appId} />;
     case "confirmUninstall":
       return <ConfirmUninstallDialog appId={dialog.appId} />;
+    case "confirmUnsigned":
+      return <ConfirmUnsignedDialog appId={dialog.appId} channelId={dialog.channelId} />;
     case "proxy":
       return <ProxyDialog />;
     case "collection":

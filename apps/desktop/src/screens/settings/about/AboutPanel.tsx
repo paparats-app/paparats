@@ -5,9 +5,10 @@ import heroFern from "@/assets/images/hero-fern.webp";
 import logoMark from "@/assets/images/paparats-mark-light.webp";
 import { Button } from "@/components/Button";
 import { Icon } from "@/components/Icon";
+import { useFeatures } from "@/hooks";
 import { usePlatform, useSystemActions } from "@/queries";
 import { useUiStore } from "@/stores/useUiStore";
-import { ABOUT_LINKS, LEGAL_LINKS, PRINCIPLES } from "./aboutContent";
+import { ABOUT_LINKS, LEGAL_LINKS, PRINCIPLES, SUGGEST_APP_URL } from "./aboutContent";
 import styles from "./AboutPanel.module.css";
 
 /**
@@ -19,6 +20,7 @@ import styles from "./AboutPanel.module.css";
 export function AboutPanel() {
   const { t, i18n } = useTranslation();
   const { go } = useNav();
+  const features = useFeatures();
   const about = usePlatform().data?.about;
   const { checkForAppUpdate, installAppUpdate, openExternal } = useSystemActions();
   const notify = useUiStore((s) => s.notify);
@@ -158,6 +160,17 @@ export function AboutPanel() {
               <Icon name="external-link" size={14} strokeWidth={2} />
             </a>
           ))}
+          {!features.ideas && (
+            <a
+              href={SUGGEST_APP_URL}
+              className={styles.link}
+              onClick={external(SUGGEST_APP_URL)}
+              onAuxClick={block}
+            >
+              {t("about.suggestApp")}
+              <Icon name="external-link" size={14} strokeWidth={2} />
+            </a>
+          )}
         </div>
         <div className={styles.footer}>
           <span>{t("about.copyright")}</span>

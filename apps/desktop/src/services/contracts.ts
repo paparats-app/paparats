@@ -137,6 +137,8 @@ export interface ChannelService {
   sync(channelId: string): Promise<SyncOutcome>;
   /** Sends a problem report to the channel author (copy to Paparats) or to Paparats only. */
   report(target: ReportTarget, text: string): Promise<ReportReceipt>;
+  /** Records explicit user approval to install an unsigned binary from a community channel. */
+  approveUnsigned(appId: string, channelId: string): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------------------------

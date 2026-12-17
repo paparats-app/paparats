@@ -73,5 +73,16 @@ export function createMockChannelService(world: MockWorld, ctx: MockContext): Ch
           ? { kind: "paparats" }
           : { kind: "author", channelName: c.name, author: c.author };
       }),
+
+    approveUnsigned: (appId, channelId) =>
+      ctx.respond(() => {
+        const c = channel(channelId);
+        if (c.trust !== "community") {
+          throw new ServiceError(
+            "invalid",
+            `Unsigned installs can only be approved for community channels (${appId})`,
+          );
+        }
+      }),
   };
 }

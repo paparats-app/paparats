@@ -42,6 +42,11 @@ export const app = {
   byPaparatsAuthor: "By the author of Paparats",
   unsignedNote:
     "The author does not sign the installer. Paparats checks the file against the SHA-256 the catalog pinned.",
+  allowUnsigned: "Allow unsigned",
+  confirmUnsignedTitle: "Install unsigned {{app}}?",
+  confirmUnsignedBody:
+    "{{app}} comes from the community channel {{channel}} and is not signed by its publisher. Paparats will still verify the file’s SHA-256 hash against the channel manifest for this version only.",
+  confirmUnsignedAction: "Allow and install",
   needsAdminNote: "The installer asks for administrator rights.",
   project: "Project",
   repository: "Repository",

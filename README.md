@@ -466,7 +466,7 @@ spacing, radius, shadow, layout and motion tokens.
 
 ## Testing
 
-- **UI**: `pnpm test` runs Vitest with jsdom and Testing Library: 138 files, 1 021 tests. Use
+- **UI**: `pnpm test` runs Vitest with jsdom and Testing Library: 145 files, 1 057 tests. Use
   `pnpm --filter @paparats/desktop test:watch` while working, or `pnpm test <path or pattern>` for
   a subset.
   - `src/test/render.tsx` provides `renderWithProviders(ui, { route, services })` and
@@ -477,7 +477,7 @@ spacing, radius, shadow, layout and motion tokens.
   - Every screen has a keyboard/a11y smoke test (`*.a11y.test.tsx`).
   - The Tauri adapters are tested over `mockIPC`.
   - `services/startup.test.ts` keeps the mock world out of the startup graph.
-- **Rust**: `cargo test --workspace` runs 348 tests, with 6 more `#[ignore]`d. It covers unit tests
+- **Rust**: `cargo test --workspace` runs 384 tests, with 6 more `#[ignore]`d. It covers unit tests
   per crate and fixtures ↔ model sync (`paparats-core/tests/fixtures.rs`). It also runs
   integration tests against local HTTP servers: the signed CDN, the OAuth server, HTTP downloads
   and the app on a local CDN. IPC tests run on Tauri's mock runtime.
@@ -502,14 +502,16 @@ pnpm tauri build
 stripped), signs it through the signing hook and bundles an NSIS installer:
 
 ```
-target\release\bundle\nsis\Paparats_0.1.0_x64-setup.exe
+target\release\bundle\nsis\Paparats_1.0.0_x64-setup.exe
 ```
 
 - The installer is **per user** (`installMode: currentUser`, no administrator rights). It
   registers `paparats://` and uses the WebView2 download bootstrapper. Its languages are English
   and Russian; NSIS has no Belarusian.
 - The size budget is **< 15 MB** without the WebView2 runtime; CI fails the build at 15 MB. The
-  M6 build was 2.93 MiB.
+  1.0.0 x64 build is **3.73 MiB** (measured via `node scripts/bench-budgets.mjs --strict`:
+  largest JS chunk 407.5 kB, cold launch 31 ms, app idle RAM 37.5 MiB, loopback throughput
+  6 218 Mbps).
 - Release builds register start-on-login at their first start (the setting defaults to on) and
   ignore the development catalog overrides.
 - The version comes from `apps/desktop/src-tauri/tauri.conf.json › version` (and the workspace

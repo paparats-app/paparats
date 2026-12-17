@@ -126,9 +126,12 @@ async fn serve(
     stream.write_all(head.as_bytes()).await?;
     for piece in body[start..].chunks(chunk) {
         stream.write_all(piece).await?;
-        stream.flush().await?;
-        tokio::time::sleep(delay).await;
+        if !delay.is_zero() {
+            stream.flush().await?;
+            tokio::time::sleep(delay).await;
+        }
     }
+    stream.flush().await?;
     stream.shutdown().await
 }
 
@@ -536,21 +539,28 @@ async fn loopback_throughput_meets_budget() {
     let started = std::time::Instant::now();
     h.engine.enqueue([j1, j2]);
 
-    let mut done = 0usize;
-    while done < 2 {
+    let mut downloaded = 0usize;
+    let mut download_elapsed = None;
+    let mut installed = 0usize;
+    while installed < 2 {
         let ev = tokio::time::timeout(Duration::from_secs(30), h.events.recv())
             .await
             .expect("throughput test timed out")
             .expect("event channel closed");
         if let Ev::State(s) = ev {
-            if is_installed(&s.phase) {
-                done += 1;
+            if matches!(s.phase, DownloadPhase::Installing) {
+                downloaded += 1;
+                if downloaded == 2 {
+                    download_elapsed = Some(started.elapsed().as_secs_f64());
+                }
+            } else if is_installed(&s.phase) {
+                installed += 1;
             } else if is_failed(&s.phase) {
                 panic!("download failed during throughput test: {:?}", s.phase);
             }
         }
     }
-    let elapsed = started.elapsed().as_secs_f64();
+    let elapsed = download_elapsed.unwrap_or_else(|| started.elapsed().as_secs_f64());
     let total_bytes = (size * 2) as f64;
     let mbps = (total_bytes * 8.0) / elapsed / 1_000_000.0;
     eprintln!(

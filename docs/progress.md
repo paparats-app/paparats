@@ -921,6 +921,18 @@ of Paparats itself is not code-signed.
 - Trilingual dark/light static landing page (`docs/site/index.html`) and comprehensive release
   notes (`docs/releases/v1.0.0.md`).
 - Workspace bumped to `1.0.0` across all crates, `package.json`, and `tauri.conf.json`.
-- **Verification & Measured Budgets (1.0.0):** _(recorded in Step 8 after release build & benchmark)_
+- `HttpTransfer` optimized with a 512 KiB `BufWriter` and blocking-pool 256 KiB SHA-256 hashing.
+- **Verification & Measured Budgets (1.0.0):**
+  - `pnpm check` exit 0: **145 UI test files / 1 057 tests**, **384 Rust tests (+ 6 `#[ignore]`d)**,
+    plus Node script tests (`release-manifest.test.mjs`, `winget-manifests.test.mjs`), 0 ESLint
+    warnings, 0 Clippy warnings (`-D warnings`), bindings in sync.
+  - `pnpm tauri build` → `target/release/bundle/nsis/Paparats_1.0.0_x64-setup.exe`: **3.73 MiB**
+    (< 15 MiB budget).
+  - `node scripts/bench-budgets.mjs --strict` (all PASS):
+    - Installer size: **3.73 MiB** (< 15.00 MiB)
+    - Largest JS chunk: **407.5 kB** (`133.9 kB` gzip, < 500.0 kB)
+    - Cold launch (window visible): **31 ms** (< 800 ms)
+    - Idle RAM (app process): **37.5 MiB** (< 130.0 MiB; incl. direct WebView2 children: 135.3 MiB)
+    - Loopback download throughput (2 concurrent streams + SHA-256): **6 218 Mbps** (peak 9 558 Mbps, ≥ 500 Mbps)
 
 

@@ -13,7 +13,7 @@ use paparats_install::{BoxFuture, Gate};
 use reqwest::header::{CONTENT_RANGE, RANGE};
 use reqwest::{Client, StatusCode, Url, redirect};
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncWriteExt, BufWriter};
 use tokio::time::MissedTickBehavior;
 
 use crate::{DownloadError, Job, ProgressFn, Transfer, TransferOutput, TransferProgress};
@@ -144,23 +144,29 @@ async fn existing_len(path: &Path) -> Result<u64, DownloadError> {
     }
 }
 
-/// Lower-case hex SHA-256 of a file.
+/// Lower-case hex SHA-256 of a file, computed on the blocking pool with a 256 KiB buffer.
 pub(crate) async fn sha256_file(path: &Path) -> Result<String, DownloadError> {
-    let mut file = tokio::fs::File::open(path).await?;
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0_u8; 64 * 1024];
-    loop {
-        let n = file.read(&mut buf).await?;
-        if n == 0 {
-            break;
+    let path = path.to_path_buf();
+    tokio::task::spawn_blocking(move || -> Result<String, DownloadError> {
+        use std::io::Read;
+        let mut file = std::fs::File::open(&path)?;
+        let mut hasher = Sha256::new();
+        let mut buf = vec![0_u8; 256 * 1024];
+        loop {
+            let n = file.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
         }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect())
+        Ok(hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect())
+    })
+    .await
+    .map_err(|e| DownloadError::Io(std::io::Error::other(e.to_string())))?
 }
 
 /// `Content-Range: bytes <start>-<end>/<total>` must start where the part file ends.
@@ -412,7 +418,7 @@ impl HttpTransfer {
             }
         };
 
-        let (mut file, mut received) = match response.status() {
+        let (raw_file, mut received) = match response.status() {
             StatusCode::PARTIAL_CONTENT if offset > 0 => {
                 if content_range_start(response.headers().get(CONTENT_RANGE)) != Some(offset) {
                     return Err(DownloadError::Network("unexpected Content-Range".into()));
@@ -429,6 +435,7 @@ impl HttpTransfer {
             StatusCode::RANGE_NOT_SATISFIABLE if offset > 0 => return Ok(Fetch::Complete),
             status => return Err(DownloadError::Http(status.as_u16())),
         };
+        let mut file = BufWriter::with_capacity(512 * 1024, raw_file);
         if limit == 0 {
             reporter.total = response.content_length().map_or(0, |len| len + received);
         }

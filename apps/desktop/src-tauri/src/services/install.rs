@@ -36,6 +36,48 @@ impl AppState {
         self.with_installed(library).await
     }
 
+    pub async fn create_collection(
+        &self,
+        name: &str,
+        icon: &str,
+        apps: Vec<String>,
+    ) -> AppResult<Library> {
+        let library = self
+            .storage
+            .create_collection(name, icon, apps)
+            .map_err(|e| AppError::invalid(e.to_string()))?;
+        self.with_installed(library).await
+    }
+
+    pub async fn rename_collection(
+        &self,
+        id: &str,
+        name: &str,
+        icon: Option<&str>,
+    ) -> AppResult<Library> {
+        let library = self
+            .storage
+            .rename_collection(id, name, icon)
+            .map_err(|e| AppError::invalid(e.to_string()))?;
+        self.with_installed(library).await
+    }
+
+    pub async fn delete_collection(&self, id: &str) -> AppResult<Library> {
+        let library = self
+            .storage
+            .delete_collection(id)
+            .map_err(|e| AppError::invalid(e.to_string()))?;
+        self.with_installed(library).await
+    }
+
+    pub async fn set_collection_apps(&self, id: &str, apps: Vec<String>) -> AppResult<Library> {
+        let library = self
+            .storage
+            .set_collection_apps(id, apps)
+            .map_err(|e| AppError::invalid(e.to_string()))?;
+        self.with_installed(library).await
+    }
+
     async fn with_installed(&self, library: Library) -> AppResult<Library> {
         let installed = self
             .read_inventory(|inventory| inventory.installed())

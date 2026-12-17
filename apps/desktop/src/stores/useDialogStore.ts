@@ -10,7 +10,9 @@ export type DialogState =
   | { kind: "suggestIdea"; appId?: AppId }
   | { kind: "releaseIdea"; ideaId: string }
   | { kind: "confirmUninstall"; appId: AppId }
-  | { kind: "proxy" };
+  | { kind: "proxy" }
+  | { kind: "collection"; collectionId?: string }
+  | { kind: "bundle" };
 
 export interface DialogStoreState {
   dialog: DialogState | null;

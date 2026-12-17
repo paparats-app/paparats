@@ -32,8 +32,21 @@ export function VersionHistory({ app, catalog }: { app: App; catalog: Catalog })
     installedVersion,
   );
   const real = app.source !== undefined && app.source !== null;
-  const versions = real ? generated.slice(0, 1) : generated;
+  const recordedHistory = (app.source?.history ?? []).map((record) => {
+    const lines =
+      record.notes && record.notes.length > 0 ? record.notes : [`${app.name} ${record.version}`];
+    return {
+      version: record.version,
+      date: record.date,
+      sizeMb: record.sizeMb,
+      notes: { en: lines, be: lines, ru: lines },
+      isCurrent: false,
+      isInstalled: installedVersion === record.version,
+    };
+  });
+  const versions = real ? [...generated.slice(0, 1), ...recordedHistory] : generated;
   const shown = expanded ? versions : versions.slice(0, COLLAPSED);
+  const canToggle = versions.length > COLLAPSED;
 
   return (
     <>
@@ -69,9 +82,7 @@ export function VersionHistory({ app, catalog }: { app: App; catalog: Catalog })
             </div>
           ))}
         </div>
-        {real ? (
-          <div className={styles.source}>{t("app.notesFromGitHub")}</div>
-        ) : (
+        {canToggle && (
           <button
             type="button"
             className={styles.toggle}
@@ -82,6 +93,7 @@ export function VersionHistory({ app, catalog }: { app: App; catalog: Catalog })
             {expanded ? t("app.showLess") : t("app.showAll")}
           </button>
         )}
+        {real && <div className={styles.source}>{t("app.notesFromGitHub")}</div>}
       </div>
     </>
   );

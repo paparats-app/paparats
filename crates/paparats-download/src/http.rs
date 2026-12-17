@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use paparats_core::hosts::{Allowlist, is_loopback};
 use paparats_core::{InstallStrategy, bytes_to_mb};
@@ -123,6 +123,7 @@ fn file_extension(strategy: &InstallStrategy, url: &Url) -> Option<String> {
         InstallStrategy::Msi => "msi",
         InstallStrategy::ExeSilent { .. } | InstallStrategy::PortableExe => "exe",
         InstallStrategy::PortableZip => "zip",
+        InstallStrategy::Portable7z => "7z",
         InstallStrategy::Msix => {
             return Some(
                 from_url
@@ -172,10 +173,44 @@ fn content_range_start(value: Option<&reqwest::header::HeaderValue>) -> Option<u
 struct Reporter<'a> {
     progress: ProgressFn<'a>,
     total: u64,
+    last_tick: Instant,
+    last_bytes: u64,
+    ewma_bps: f64,
 }
 
-impl Reporter<'_> {
-    fn report(&self, received: u64) {
+impl<'a> Reporter<'a> {
+    fn new(progress: ProgressFn<'a>, total: u64, initial_bytes: u64) -> Self {
+        Self {
+            progress,
+            total,
+            last_tick: Instant::now(),
+            last_bytes: initial_bytes,
+            ewma_bps: 0.0,
+        }
+    }
+
+    fn report(&mut self, received: u64) {
+        let now = Instant::now();
+        let dt = now.duration_since(self.last_tick).as_secs_f64();
+        let delta = received.saturating_sub(self.last_bytes);
+        if dt >= 0.05 && delta > 0 {
+            let inst_bps = delta as f64 / dt;
+            self.ewma_bps = if self.ewma_bps <= 0.0 {
+                inst_bps
+            } else {
+                self.ewma_bps * 0.7 + inst_bps * 0.3
+            };
+            self.last_tick = now;
+            self.last_bytes = received;
+        }
+        let speed_mb_s =
+            (self.ewma_bps > 0.0).then(|| ((self.ewma_bps / 1_048_576.0) * 10.0).round() / 10.0);
+        let eta_secs = if self.total > received && self.ewma_bps >= 1024.0 {
+            let secs = ((self.total - received) as f64 / self.ewma_bps).ceil();
+            Some(secs.clamp(0.0, f64::from(u32::MAX)) as u32)
+        } else {
+            None
+        };
         let pct = if self.total == 0 {
             0.0
         } else {
@@ -184,6 +219,8 @@ impl Reporter<'_> {
         (self.progress)(TransferProgress {
             progress: pct,
             received_mb: bytes_to_mb(received),
+            speed_mb_s,
+            eta_secs,
         });
     }
 }
@@ -303,10 +340,8 @@ impl HttpTransfer {
                 });
             }
         }
-        let mut reporter = Reporter {
-            progress,
-            total: limit,
-        };
+        let initial_len = existing_len(part).await?;
+        let mut reporter = Reporter::new(progress, limit, initial_len);
 
         loop {
             gate.wait_open().await?;
@@ -336,6 +371,8 @@ impl HttpTransfer {
         (reporter.progress)(TransferProgress {
             progress: 100.0,
             received_mb: bytes_to_mb(size),
+            speed_mb_s: None,
+            eta_secs: Some(0),
         });
         Ok(TransferOutput { file: Some(done) })
     }

@@ -8,7 +8,8 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
   appInfo: () => typedError<AppInfo, AppError>(__TAURI_INVOKE("app_info")),
-  catalogGetCatalog: () => typedError<Catalog, AppError>(__TAURI_INVOKE("catalog_get_catalog")),
+  catalogGetCatalog: () =>
+    typedError<Catalog_Serialize, AppError>(__TAURI_INVOKE("catalog_get_catalog")),
   catalogGetPlatform: () =>
     typedError<PlatformInfo, AppError>(__TAURI_INVOKE("catalog_get_platform")),
   installGetLibrary: () => typedError<Library, AppError>(__TAURI_INVOKE("install_get_library")),
@@ -21,6 +22,16 @@ export const commands = {
     typedError<null, AppError>(__TAURI_INVOKE("install_open", { appId })),
   installOpenFolder: (appId: string) =>
     typedError<null, AppError>(__TAURI_INVOKE("install_open_folder", { appId })),
+  installCreateCollection: (name: string, icon: string, apps: string[]) =>
+    typedError<Library, AppError>(
+      __TAURI_INVOKE("install_create_collection", { name, icon, apps }),
+    ),
+  installRenameCollection: (id: string, name: string, icon: string | null) =>
+    typedError<Library, AppError>(__TAURI_INVOKE("install_rename_collection", { id, name, icon })),
+  installDeleteCollection: (id: string) =>
+    typedError<Library, AppError>(__TAURI_INVOKE("install_delete_collection", { id })),
+  installSetCollectionApps: (id: string, apps: string[]) =>
+    typedError<Library, AppError>(__TAURI_INVOKE("install_set_collection_apps", { id, apps })),
   downloadsSnapshot: () =>
     typedError<DownloadSnapshot, AppError>(__TAURI_INVOKE("downloads_snapshot")),
   downloadsEnqueue: (requests: DownloadRequest[]) =>
@@ -125,7 +136,7 @@ export const commands = {
 /** Events */
 export const events = {
   catalogChanged: makeEvent<CatalogChangedEvent>("catalog://changed"),
-  downloadProgress: makeEvent<DownloadProgressEvent>("download://progress"),
+  downloadProgress: makeEvent<DownloadProgressEvent_Deserialize>("download://progress"),
   downloadState: makeEvent<DownloadStateEvent>("download://state"),
   shellDeepLink: makeEvent<DeepLinkEvent>("shell://deep-link"),
   shellTrayAction: makeEvent<TrayActionEvent>("shell://tray-action"),
@@ -162,43 +173,7 @@ export type ActivityKind = "installed" | "updated";
  *  One catalog entry. `channel` is the publishing channel (absent = official catalog);
  *  `also_in` lists other channels that offer the same app (the source rule picks the most trusted).
  */
-export type App = {
-  id: string;
-  name: string;
-  publisher: string;
-  category: CategoryId;
-  /**  Monogram tile colour, `#rrggbb` (placeholder until publisher icons are wired). */
-  tint: string;
-  /**  Two-letter monogram shown on the tile. */
-  mono: string;
-  /**  Latest version in the catalog. */
-  version: string;
-  /**  Full download size of the latest version, in megabytes. */
-  sizeMb: number;
-  /**  Release date of the latest version. */
-  updated: string;
-  license: string;
-  portable: boolean;
-  /**  Participates in Paparats Pro. */
-  pro: boolean;
-  proNote: Localized<string> | null;
-  tagline: Localized<string>;
-  long: Localized<string>;
-  channel: string | null;
-  alsoIn: string[];
-  /**  Publisher icon URL from the catalog CDN; absent = monogram tile. */
-  iconUrl: string | null;
-  /**
-   *  How the inventory recognises this app on the PC; absent = only the portable copies Paparats
-   *  extracted itself are found.
-   */
-  detection: AppDetection | null;
-  /**
-   *  Where the app comes from and what that means for the user. The real catalog fills it from
-   *  the app's GitHub repository; the demo world has none.
-   */
-  source?: AppSource | null;
-};
+export type App = App_Serialize | App_Deserialize;
 
 /**
  *  Detection rules of one app. Every matcher is optional; an app without rules is only found where
@@ -255,7 +230,13 @@ export type AppInfo = {
  *  An app's GitHub repository and the facts the catalog bot read from it and from the release
  *  it picked.
  */
-export type AppSource = {
+export type AppSource = AppSource_Serialize | AppSource_Deserialize;
+
+/**
+ *  An app's GitHub repository and the facts the catalog bot read from it and from the release
+ *  it picked.
+ */
+export type AppSource_Deserialize = {
   /**  `owner/name` on GitHub; the release files come from its Releases. */
   repo: string;
   /**  GitHub stars when the catalog was built (shown instead of ratings). */
@@ -268,6 +249,8 @@ export type AppSource = {
   funding?: string[];
   /**  The version is a 0.x release (the project calls it early). */
   early?: boolean;
+  /**  The latest release in the catalog is marked as a GitHub pre-release. */
+  prerelease?: boolean;
   /**
    *  The author does not sign the installer; Paparats checks it against the catalog's
    *  SHA-256 only.
@@ -277,6 +260,134 @@ export type AppSource = {
   needsAdmin?: boolean;
   /**  Made by the author of Paparats (the app page says so, for transparency). */
   byPaparatsAuthor?: boolean;
+  /**  Previous releases recorded by the catalog bot (newest first, capped at 10). */
+  history?: ReleaseRecord[];
+};
+
+/**
+ *  An app's GitHub repository and the facts the catalog bot read from it and from the release
+ *  it picked.
+ */
+export type AppSource_Serialize = {
+  /**  `owner/name` on GitHub; the release files come from its Releases. */
+  repo: string;
+  /**  GitHub stars when the catalog was built (shown instead of ratings). */
+  stars: number;
+  /**  When the repository was created: the project's age on the "Rising" shelf. */
+  since: string;
+  /**  The project's website, when it names one. */
+  homepage: string | null;
+  /**  "Support the author" links from the repository's `FUNDING.yml`. */
+  funding: string[];
+  /**  The version is a 0.x release (the project calls it early). */
+  early: boolean;
+  /**  The latest release in the catalog is marked as a GitHub pre-release. */
+  prerelease: boolean;
+  /**
+   *  The author does not sign the installer; Paparats checks it against the catalog's
+   *  SHA-256 only.
+   */
+  unsigned: boolean;
+  /**  Installing asks for administrator rights. */
+  needsAdmin: boolean;
+  /**  Made by the author of Paparats (the app page says so, for transparency). */
+  byPaparatsAuthor: boolean;
+  /**  Previous releases recorded by the catalog bot (newest first, capped at 10). */
+  history?: ReleaseRecord[];
+};
+
+/**
+ *  One catalog entry. `channel` is the publishing channel (absent = official catalog);
+ *  `also_in` lists other channels that offer the same app (the source rule picks the most trusted).
+ */
+export type App_Deserialize = {
+  id: string;
+  name: string;
+  publisher: string;
+  category: CategoryId;
+  /**  Monogram tile colour, `#rrggbb` (placeholder until publisher icons are wired). */
+  tint: string;
+  /**  Two-letter monogram shown on the tile. */
+  mono: string;
+  /**  Latest version in the catalog. */
+  version: string;
+  /**  Full download size of the latest version, in megabytes. */
+  sizeMb: number;
+  /**  Release date of the latest version. */
+  updated: string;
+  license: string;
+  portable: boolean;
+  /**  Participates in Paparats Pro. */
+  pro: boolean;
+  proNote: Localized<string> | null;
+  tagline: Localized<string>;
+  long: Localized<string>;
+  channel: string | null;
+  alsoIn: string[];
+  /**  Publisher icon URL from the catalog CDN; absent = monogram tile. */
+  iconUrl: string | null;
+  /**
+   *  Real screenshot URLs from the catalog CDN (`screenshots/<id>/*.webp`); empty when none
+   *  were published yet.
+   */
+  screenshots?: string[];
+  /**
+   *  How the inventory recognises this app on the PC; absent = only the portable copies Paparats
+   *  extracted itself are found.
+   */
+  detection: AppDetection | null;
+  /**
+   *  Where the app comes from and what that means for the user. The real catalog fills it from
+   *  the app's GitHub repository; the demo world has none.
+   */
+  source?: AppSource_Deserialize | null;
+};
+
+/**
+ *  One catalog entry. `channel` is the publishing channel (absent = official catalog);
+ *  `also_in` lists other channels that offer the same app (the source rule picks the most trusted).
+ */
+export type App_Serialize = {
+  id: string;
+  name: string;
+  publisher: string;
+  category: CategoryId;
+  /**  Monogram tile colour, `#rrggbb` (placeholder until publisher icons are wired). */
+  tint: string;
+  /**  Two-letter monogram shown on the tile. */
+  mono: string;
+  /**  Latest version in the catalog. */
+  version: string;
+  /**  Full download size of the latest version, in megabytes. */
+  sizeMb: number;
+  /**  Release date of the latest version. */
+  updated: string;
+  license: string;
+  portable: boolean;
+  /**  Participates in Paparats Pro. */
+  pro: boolean;
+  proNote: Localized<string> | null;
+  tagline: Localized<string>;
+  long: Localized<string>;
+  channel: string | null;
+  alsoIn: string[];
+  /**  Publisher icon URL from the catalog CDN; absent = monogram tile. */
+  iconUrl: string | null;
+  /**
+   *  Real screenshot URLs from the catalog CDN (`screenshots/<id>/*.webp`); empty when none
+   *  were published yet.
+   */
+  screenshots?: string[];
+  /**
+   *  How the inventory recognises this app on the PC; absent = only the portable copies Paparats
+   *  extracted itself are found.
+   */
+  detection: AppDetection | null;
+  /**
+   *  Where the app comes from and what that means for the user. The real catalog fills it from
+   *  the app's GitHub repository; the demo world has none.
+   */
+  source: AppSource_Serialize | null;
 };
 
 /**  Featured-app slide on Browse. */
@@ -289,8 +400,17 @@ export type BrowseHero = {
 };
 
 /**  Everything the discovery screens need, in one snapshot. */
-export type Catalog = {
-  apps: App[];
+export type Catalog = Catalog_Serialize | Catalog_Deserialize;
+
+/**
+ *  `catalog://changed` — a background refresh brought a newer catalog: the UI reloads the
+ *  catalog, the platform file and the library (the update badge follows).
+ */
+export type CatalogChangedEvent = null;
+
+/**  Everything the discovery screens need, in one snapshot. */
+export type Catalog_Deserialize = {
+  apps: App_Deserialize[];
   categories: Category[];
   collections: Collection[];
   heroSlides: HeroSlide[];
@@ -301,17 +421,30 @@ export type Catalog = {
   notable: string[];
   /**  App ids shown under "Popular apps with Pro features". */
   proApps: string[];
-  updates: UpdateManifest[];
+  updates: UpdateManifest_Deserialize[];
   /**  Fallback release notes for versions without a manifest (version history). */
   genericNotes: Localized<string[]>;
   reviewPool: Review[];
 };
 
-/**
- *  `catalog://changed` — a background refresh brought a newer catalog: the UI reloads the
- *  catalog, the platform file and the library (the update badge follows).
- */
-export type CatalogChangedEvent = null;
+/**  Everything the discovery screens need, in one snapshot. */
+export type Catalog_Serialize = {
+  apps: App_Serialize[];
+  categories: Category[];
+  collections: Collection[];
+  heroSlides: HeroSlide[];
+  browseHeroes: BrowseHero[];
+  /**  App ids for the "Featured apps" rows. */
+  featured: string[];
+  /**  App ids for "New and notable". */
+  notable: string[];
+  /**  App ids shown under "Popular apps with Pro features". */
+  proApps: string[];
+  updates: UpdateManifest_Serialize[];
+  /**  Fallback release notes for versions without a manifest (version history). */
+  genericNotes: Localized<string[]>;
+  reviewPool: Review[];
+};
 
 export type Category = {
   id: CategoryId;
@@ -455,16 +588,49 @@ export type DownloadPhase =
   | { kind: "failed"; code?: DownloadErrorCode; message: string };
 
 /**  Payload of the `download://progress` event (≥ 10 Hz while downloading). */
-export type DownloadProgress = {
+export type DownloadProgress = DownloadProgress_Serialize | DownloadProgress_Deserialize;
+
+/**  `download://progress` — progress of a downloading item (every 110 ms tick while simulated). */
+export type DownloadProgressEvent =
+  DownloadProgressEvent_Serialize | DownloadProgressEvent_Deserialize;
+
+/**  `download://progress` — progress of a downloading item (every 110 ms tick while simulated). */
+export type DownloadProgressEvent_Deserialize = DownloadProgress_Deserialize;
+
+/**  `download://progress` — progress of a downloading item (every 110 ms tick while simulated). */
+export type DownloadProgressEvent_Serialize = DownloadProgress_Serialize;
+
+/**  Payload of the `download://progress` event (≥ 10 Hz while downloading). */
+export type DownloadProgress_Deserialize = {
   appId: string;
   /**  0–100. */
   progress: number;
   receivedMb: number;
   sizeMb: number;
+  /**  Smoothed transfer speed in MiB/s (present for real HTTP downloads). */
+  speedMbS?: number | null;
+  /**
+   *  Estimated remaining transfer time in seconds (present for real HTTP downloads with known
+   *  size).
+   */
+  etaSecs?: number | null;
 };
 
-/**  `download://progress` — progress of a downloading item (every 110 ms tick while simulated). */
-export type DownloadProgressEvent = DownloadProgress;
+/**  Payload of the `download://progress` event (≥ 10 Hz while downloading). */
+export type DownloadProgress_Serialize = {
+  appId: string;
+  /**  0–100. */
+  progress: number;
+  receivedMb: number;
+  sizeMb: number;
+  /**  Smoothed transfer speed in MiB/s (present for real HTTP downloads). */
+  speedMbS?: number | null;
+  /**
+   *  Estimated remaining transfer time in seconds (present for real HTTP downloads with known
+   *  size).
+   */
+  etaSecs?: number | null;
+};
 
 export type DownloadRequest = {
   appId: string;
@@ -612,8 +778,10 @@ export type InstallStrategy =
   | { kind: "exeSilent"; args: string[] }
   /**  MSIX via `Windows.Management.Deployment.PackageManager`. */
   | { kind: "msix" }
-  /**  Extract to the per-user apps directory and create a shortcut. */
+  /**  Extract a ZIP archive to the per-user apps directory and create a shortcut. */
   | { kind: "portableZip" }
+  /**  Extract a 7z archive to the per-user apps directory and create a shortcut. */
+  | { kind: "portable7z" }
   /**
    *  A program that is a single `.exe`: copied to the per-user apps directory, with a
    *  Start-menu shortcut. Signature-checked like an installer.
@@ -654,7 +822,50 @@ export type Localized<T> = {
 };
 
 /**  One release of an app as the queue downloads and installs it. */
-export type Package = {
+export type Package = Package_Serialize | Package_Deserialize;
+
+/**
+ *  An alternative build of the same release (e.g. ARM64 or portable variant alongside the
+ *  primary x64 installer).
+ */
+export type PackageVariant = PackageVariant_Serialize | PackageVariant_Deserialize;
+
+/**
+ *  An alternative build of the same release (e.g. ARM64 or portable variant alongside the
+ *  primary x64 installer).
+ */
+export type PackageVariant_Deserialize = {
+  url: string;
+  sha256: string;
+  sizeBytes: number;
+  strategy: InstallStrategy;
+  signer: string | null;
+  unsigned?: boolean;
+  machineWide?: boolean;
+  launch?: string | null;
+  /**  Target CPU architecture (`"x64"` or `"arm64"`); `None` matches any Windows architecture. */
+  arch?: string | null;
+};
+
+/**
+ *  An alternative build of the same release (e.g. ARM64 or portable variant alongside the
+ *  primary x64 installer).
+ */
+export type PackageVariant_Serialize = {
+  url: string;
+  sha256: string;
+  sizeBytes: number;
+  strategy: InstallStrategy;
+  signer: string | null;
+  unsigned: boolean;
+  machineWide: boolean;
+  launch: string | null;
+  /**  Target CPU architecture (`"x64"` or `"arm64"`); `None` matches any Windows architecture. */
+  arch?: string | null;
+};
+
+/**  One release of an app as the queue downloads and installs it. */
+export type Package_Deserialize = {
   appId: string;
   version: string;
   /**  Download URL from the verified manifest; `None` for simulated packages. */
@@ -687,6 +898,50 @@ export type Package = {
    *  copies or links from the Start menu, and the first guess for "Open". `None` = found by name.
    */
   launch?: string | null;
+  /**  Target CPU architecture of the primary package (`"x64"` or `"arm64"`); `None` = any/x64. */
+  arch?: string | null;
+  /**  Alternative builds (portable build, ARM64 build) for this same app release. */
+  variants?: PackageVariant_Deserialize[];
+};
+
+/**  One release of an app as the queue downloads and installs it. */
+export type Package_Serialize = {
+  appId: string;
+  version: string;
+  /**  Download URL from the verified manifest; `None` for simulated packages. */
+  url: string | null;
+  /**  Lower-case hex SHA-256 of the file, from the verified manifest. */
+  sha256: string | null;
+  /**  Exact file size in bytes (0 = unknown). */
+  sizeBytes: number;
+  strategy: InstallStrategy;
+  /**
+   *  Expected Authenticode signer of an EXE/MSI package, from the verified manifest: the
+   *  certificate's common name (`Microsoft Corporation`) or its full subject
+   *  (`CN=…, O=…, C=…`), compared case-insensitively. `None` (null or absent) = any valid
+   *  signature.
+   */
+  signer: string | null;
+  /**
+   *  The author does not sign this file. An EXE/MSI from the official catalog may still run:
+   *  the signed catalog pins its SHA-256, and the UI says the installer is unsigned. Absent =
+   *  `false`.
+   */
+  unsigned: boolean;
+  /**
+   *  The installer writes for all users (Program Files, HKLM): it runs elevated and Windows asks
+   *  for administrator rights. Absent = `false` (per-user).
+   */
+  machineWide: boolean;
+  /**
+   *  The program to start, relative to where the package lands: the file a portable package
+   *  copies or links from the Start menu, and the first guess for "Open". `None` = found by name.
+   */
+  launch: string | null;
+  /**  Target CPU architecture of the primary package (`"x64"` or `"arm64"`); `None` = any/x64. */
+  arch?: string | null;
+  /**  Alternative builds (portable build, ARM64 build) for this same app release. */
+  variants?: PackageVariant_Serialize[];
 };
 
 /**
@@ -740,6 +995,14 @@ export type Profile = {
 export type ProfilePatch = {
   name: string;
   email: string;
+};
+
+/**  One historical release recorded in `lock.json` and exposed on the app page's Version history. */
+export type ReleaseRecord = {
+  version: string;
+  date: string;
+  sizeMb: number;
+  notes?: string[];
 };
 
 /**
@@ -853,7 +1116,10 @@ export type TrustLevel =
   | "community";
 
 /**  Release notes and download size of the latest version of an app (the update manifest). */
-export type UpdateManifest = {
+export type UpdateManifest = UpdateManifest_Serialize | UpdateManifest_Deserialize;
+
+/**  Release notes and download size of the latest version of an app (the update manifest). */
+export type UpdateManifest_Deserialize = {
   appId: string;
   /**  Size of the update download, in megabytes (may differ from the full install size). */
   downloadMb: number;
@@ -863,7 +1129,21 @@ export type UpdateManifest = {
    *  `None` (null or absent) in data sets that do not publish one; the mock world's are
    *  `simulated`.
    */
-  package: Package | null;
+  package: Package_Deserialize | null;
+};
+
+/**  Release notes and download size of the latest version of an app (the update manifest). */
+export type UpdateManifest_Serialize = {
+  appId: string;
+  /**  Size of the update download, in megabytes (may differ from the full install size). */
+  downloadMb: number;
+  notes: Localized<string[]>;
+  /**
+   *  The download manifest of the new version: install strategy, expected SHA-256 and signer.
+   *  `None` (null or absent) in data sets that do not publish one; the mock world's are
+   *  `simulated`.
+   */
+  package: Package_Serialize | null;
 };
 
 export type UpdateSchedule = "hourly" | "daily" | "weekly";

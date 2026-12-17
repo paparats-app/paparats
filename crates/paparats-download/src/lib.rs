@@ -49,6 +49,10 @@ pub struct TransferProgress {
     /// 0–100.
     pub progress: f64,
     pub received_mb: f64,
+    /// Transfer speed in MiB/s (real HTTP downloads).
+    pub speed_mb_s: Option<f64>,
+    /// Estimated remaining seconds (real HTTP downloads with known size).
+    pub eta_secs: Option<u32>,
 }
 
 /// Where a transfer reports progress.

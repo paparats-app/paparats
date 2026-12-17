@@ -46,4 +46,19 @@ describe("downloadStatus", () => {
     expect(text).toBe(`Downloading… ${ru.percent(50)} · ${ru.size(6)} of ${ru.size(12.5)}`);
     expect(text).toMatch(/50\s%.*6\sМБ of 12,5\sМБ$/);
   });
+
+  it("appends transfer speed and ETA when provided during active downloads", () => {
+    const rich: DownloadStatusCopy = {
+      ...copy,
+      speed: (s) => `${s} MB/s`,
+      etaSeconds: (s) => `${s} s left`,
+      etaMinutes: (m) => `${m} min left`,
+    };
+    expect(
+      downloadStatus("downloading", 50, 100, rich, en, { speedMbS: 12.5, etaSecs: 4 })?.text,
+    ).toBe("Downloading… 50% · 50 MB of 100 MB · 12.5 MB/s · 4 s left");
+    expect(
+      downloadStatus("downloading", 50, 100, rich, en, { speedMbS: 1.5, etaSecs: 125 })?.text,
+    ).toBe("Downloading… 50% · 50 MB of 100 MB · 1.5 MB/s · 3 min left");
+  });
 });

@@ -16,6 +16,10 @@ pub const APP_COMMANDS: &[&str] = &[
     "install_uninstall",
     "install_open",
     "install_open_folder",
+    "install_create_collection",
+    "install_rename_collection",
+    "install_delete_collection",
+    "install_set_collection_apps",
     // downloads
     "downloads_snapshot",
     "downloads_enqueue",

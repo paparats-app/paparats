@@ -262,6 +262,8 @@ fn job(url: String, body: &[u8], sha: Option<String>) -> Job {
             unsigned: false,
             machine_wide: false,
             launch: None,
+            arch: None,
+            variants: Vec::new(),
         },
     }
 }

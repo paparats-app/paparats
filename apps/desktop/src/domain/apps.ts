@@ -179,6 +179,9 @@ export interface BrowseFilters {
   categories: CategoryId[];
   pro: boolean;
   portable: boolean;
+  installedOnly: boolean;
+  noAdmin: boolean;
+  rising: boolean;
   sort: BrowseSort;
   /** An editorial collection shown instead of the filter results. */
   collection: string | null;
@@ -192,6 +195,9 @@ export function defaultBrowseFilters(): BrowseFilters {
     categories: [],
     pro: false,
     portable: false,
+    installedOnly: false,
+    noAdmin: false,
+    rising: false,
     sort: "featured",
     collection: null,
     sources: [],
@@ -204,6 +210,9 @@ export function browseFiltersActive(filters: BrowseFilters): boolean {
     filters.categories.length > 0 ||
     filters.pro ||
     filters.portable ||
+    filters.installedOnly ||
+    filters.noAdmin ||
+    filters.rising ||
     filters.sources.length > 0 ||
     filters.sort !== "featured"
   );
@@ -211,13 +220,15 @@ export function browseFiltersActive(filters: BrowseFilters): boolean {
 
 /**
  * The Browse result list before sorting. An open collection lists its (visible) apps in
- * collection order; otherwise categories, Pro, portable and source filters apply.
+ * collection order; otherwise categories, Pro, portable, installed, no-admin, rising and source
+ * filters apply.
  */
 export function browseFilter(
   apps: readonly App[],
   filters: BrowseFilters,
   ctx: ChannelContextData,
   collections: readonly Collection[] = [],
+  installed?: InstalledIndex,
 ): App[] {
   const collection = filters.collection
     ? collections.find((c) => c.id === filters.collection)
@@ -225,11 +236,17 @@ export function browseFilter(
   if (collection) {
     return pickByIds(apps, collection.apps);
   }
+  const risingIds = filters.rising
+    ? new Set(collections.find((c) => c.id === "rising")?.apps ?? [])
+    : null;
   return apps.filter(
     (app) =>
       (filters.categories.length === 0 || filters.categories.includes(app.category)) &&
       (!filters.pro || app.pro) &&
       (!filters.portable || app.portable) &&
+      (!filters.installedOnly || (installed?.has(app.id) ?? false)) &&
+      (!filters.noAdmin || !app.source?.needsAdmin) &&
+      (!filters.rising || (risingIds?.has(app.id) ?? false)) &&
       (filters.sources.length === 0 || filters.sources.includes(sourceOf(app, ctx))),
   );
 }

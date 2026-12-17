@@ -73,6 +73,30 @@ impl GitHub {
         Ok(Self { http, token })
     }
 
+    pub async fn check_url(&self, url: &str) -> Result<u16, BotError> {
+        let mut req = self.http.head(url);
+        if let Some(token) = &self.token {
+            req = req.header("Authorization", format!("Bearer {token}"));
+        }
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| BotError::Http(format!("HEAD {url}: {e}")))?;
+        let status = resp.status().as_u16();
+        if status == 405 || status == 403 {
+            let mut get = self.http.get(url).header("Range", "bytes=0-0");
+            if let Some(token) = &self.token {
+                get = get.header("Authorization", format!("Bearer {token}"));
+            }
+            let resp = get
+                .send()
+                .await
+                .map_err(|e| BotError::Http(format!("GET {url}: {e}")))?;
+            return Ok(resp.status().as_u16());
+        }
+        Ok(status)
+    }
+
     fn get(&self, url: &str) -> reqwest::RequestBuilder {
         let mut request = self
             .http

@@ -176,6 +176,109 @@ pub fn extract(
     Ok(written)
 }
 
+/// Extracts a 7z `archive` into the empty folder `dest` using the same zip-slip, entry-count,
+/// no-overwrite, and byte-budget protections as ZIP extraction.
+pub fn extract_7z(
+    archive: &File,
+    dest: &Path,
+    limits: Limits,
+    cancel: &AtomicBool,
+) -> Result<Extracted, InstallError> {
+    use std::io::Seek;
+
+    let mut cloned = archive.try_clone()?;
+    cloned.rewind()?;
+    let mut reader = sevenz_rust2::ArchiveReader::new(cloned, sevenz_rust2::Password::empty())
+        .map_err(|e| InstallError::invalid(format!("unreadable 7z archive: {e}")))?;
+    let files = &reader.archive().files;
+    if files.len() > limits.max_entries {
+        return Err(InstallError::invalid("the archive has too many entries"));
+    }
+
+    // Pass 1: validate every entry before writing a single byte.
+    let mut declared: u64 = 0;
+    for entry in files {
+        if entry.is_anti_item {
+            return Err(InstallError::UnsafeArchivePath(
+                entry.name().chars().take(200).collect(),
+            ));
+        }
+        let _ = safe_relative_path(entry.name())?;
+        declared = declared.saturating_add(entry.size());
+    }
+    if declared > limits.max_bytes {
+        return Err(InstallError::invalid("the archive is too large to unpack"));
+    }
+
+    // Pass 2: stream entries safely with strict byte budget and no overwrites.
+    let mut written = Extracted { files: 0, bytes: 0 };
+    let mut failed: Option<InstallError> = None;
+    let res = reader.for_each_entries(|entry, data| {
+        if cancel.load(Ordering::Relaxed) {
+            failed = Some(InstallError::Cancelled);
+            return Ok(false);
+        }
+        let rel = match safe_relative_path(entry.name()) {
+            Ok(p) => p,
+            Err(e) => {
+                failed = Some(e);
+                return Ok(false);
+            }
+        };
+        let target = dest.join(&rel);
+        if entry.is_directory() {
+            if let Err(e) = fs::create_dir_all(&target) {
+                failed = Some(InstallError::Io(e));
+                return Ok(false);
+            }
+            return Ok(true);
+        }
+        if let Some(parent) = target.parent()
+            && let Err(e) = fs::create_dir_all(parent)
+        {
+            failed = Some(InstallError::Io(e));
+            return Ok(false);
+        }
+        let mut out = match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+        {
+            Ok(f) => f,
+            Err(e) => {
+                failed = Some(match e.kind() {
+                    io::ErrorKind::AlreadyExists => {
+                        InstallError::invalid("the archive lists the same file twice")
+                    }
+                    _ => InstallError::Io(e),
+                });
+                return Ok(false);
+            }
+        };
+        let budget = limits.max_bytes.saturating_sub(written.bytes);
+        match io::copy(&mut data.take(budget.saturating_add(1)), &mut out) {
+            Ok(copied) if copied > budget => {
+                failed = Some(InstallError::invalid("the archive is too large to unpack"));
+                Ok(false)
+            }
+            Ok(copied) => {
+                written.bytes += copied;
+                written.files += 1;
+                Ok(true)
+            }
+            Err(e) => {
+                failed = Some(InstallError::Io(e));
+                Ok(false)
+            }
+        }
+    });
+    if let Some(err) = failed {
+        return Err(err);
+    }
+    res.map_err(|e| InstallError::invalid(format!("unreadable 7z archive: {e}")))?;
+    Ok(written)
+}
+
 /// Picks the program a Start-menu shortcut should open: among the `.exe` files at the top of
 /// `dir` (or inside its only sub-folder, a common ZIP layout), the one named after the app,
 /// else the only one that is not an uninstaller/updater/helper, else the largest.
@@ -488,5 +591,49 @@ pub(crate) mod tests {
             find_main_exe(nested.path(), "app").unwrap(),
             Some(nested.path().join("App-1.0").join("app.exe"))
         );
+    }
+
+    #[test]
+    fn extracts_7z_and_rejects_zip_slip() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive_path = dir.path().join("tool.7z");
+        {
+            let mut writer = sevenz_rust2::ArchiveWriter::create(&archive_path).unwrap();
+            let entry = sevenz_rust2::ArchiveEntry::new_file("Tool/tool.exe");
+            writer
+                .push_archive_entry(entry, Some(io::Cursor::new(b"MZ 7z tool".as_slice())))
+                .unwrap();
+            writer.finish().unwrap();
+        }
+        let dest = dir.path().join("out");
+        fs::create_dir(&dest).unwrap();
+        let file = File::open(&archive_path).unwrap();
+        let extracted =
+            extract_7z(&file, &dest, Limits::default(), &AtomicBool::new(false)).unwrap();
+        assert_eq!(extracted.files, 1);
+        assert_eq!(fs::read(dest.join("Tool/tool.exe")).unwrap(), b"MZ 7z tool");
+
+        let evil_path = dir.path().join("evil.7z");
+        {
+            let mut writer = sevenz_rust2::ArchiveWriter::create(&evil_path).unwrap();
+            let entry = sevenz_rust2::ArchiveEntry::new_file("../escape.txt");
+            writer
+                .push_archive_entry(entry, Some(io::Cursor::new(b"bad".as_slice())))
+                .unwrap();
+            writer.finish().unwrap();
+        }
+        let dest2 = dir.path().join("out2");
+        fs::create_dir(&dest2).unwrap();
+        let evil_file = File::open(&evil_path).unwrap();
+        assert!(matches!(
+            extract_7z(
+                &evil_file,
+                &dest2,
+                Limits::default(),
+                &AtomicBool::new(false)
+            ),
+            Err(InstallError::UnsafeArchivePath(_))
+        ));
+        assert!(!dir.path().join("escape.txt").exists());
     }
 }

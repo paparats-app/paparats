@@ -98,6 +98,14 @@ pub struct DownloadProgress {
     pub received_mb: f64,
     #[specta(type = crate::Num)]
     pub size_mb: f64,
+    /// Smoothed transfer speed in MiB/s (present for real HTTP downloads).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(type = Option<crate::Num>)]
+    pub speed_mb_s: Option<f64>,
+    /// Estimated remaining transfer time in seconds (present for real HTTP downloads with known
+    /// size).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eta_secs: Option<u32>,
 }
 
 /// Machine-readable reason why a download or installation failed (mapped to localised UI copy).

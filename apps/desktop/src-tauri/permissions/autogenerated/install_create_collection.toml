@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-install-create-collection"
+description = "Enables the install_create_collection command without any pre-configured scope."
+commands.allow = ["install_create_collection"]
+
+[[permission]]
+identifier = "deny-install-create-collection"
+description = "Denies the install_create_collection command without any pre-configured scope."
+commands.deny = ["install_create_collection"]

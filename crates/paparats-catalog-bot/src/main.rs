@@ -104,8 +104,8 @@ struct Args {
 fn parse(args: &[String]) -> Result<Args, BotError> {
     let usage = || {
         BotError::Usage(
-            "usage: catalog-bot validate|resolve|build|smoke <catalog-dir> [--only id] [--summary f.md] \
-             [--out dir] [--base-url url] [--unsigned] [--quarantine-hours n]"
+            "usage: catalog-bot validate|resolve|build|smoke|check-urls <catalog-dir> [--only id] \
+             [--summary f.md] [--out dir] [--base-url url] [--unsigned] [--quarantine-hours n]"
                 .into(),
         )
     };
@@ -237,6 +237,38 @@ async fn run(args: Args) -> Result<(), BotError> {
             if failed > 0 {
                 return Err(BotError::Usage(format!(
                     "{failed} app(s) failed the smoke install"
+                )));
+            }
+            Ok(())
+        }
+        "check-urls" => {
+            let lock = lock::load(&lock_path)?;
+            let token = std::env::var("GITHUB_TOKEN").ok().filter(|t| !t.is_empty());
+            let github = github::GitHub::new(token)?;
+            let mut broken = Vec::new();
+            let mut checked = 0usize;
+            for (id, app) in &lock.apps {
+                if !args.only.is_empty() && !args.only.contains(id) {
+                    continue;
+                }
+                checked += 1;
+                match github.check_url(&app.file.url).await {
+                    Ok(status) if (200..400).contains(&status) => {}
+                    Ok(status) => {
+                        eprintln!("broken: {id} ({}) → HTTP {status}", app.file.url);
+                        broken.push(format!("{id}: HTTP {status}"));
+                    }
+                    Err(e) => {
+                        eprintln!("broken: {id} → {e}");
+                        broken.push(format!("{id}: {e}"));
+                    }
+                }
+            }
+            println!("{checked} URL(s) checked, {} broken", broken.len());
+            if !broken.is_empty() {
+                return Err(BotError::Http(format!(
+                    "{} release URL(s) unreachable",
+                    broken.len()
                 )));
             }
             Ok(())

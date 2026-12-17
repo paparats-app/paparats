@@ -22,13 +22,37 @@ pub enum InstallStrategy {
     ExeSilent { args: Vec<String> },
     /// MSIX via `Windows.Management.Deployment.PackageManager`.
     Msix,
-    /// Extract to the per-user apps directory and create a shortcut.
+    /// Extract a ZIP archive to the per-user apps directory and create a shortcut.
     PortableZip,
+    /// Extract a 7z archive to the per-user apps directory and create a shortcut.
+    Portable7z,
     /// A program that is a single `.exe`: copied to the per-user apps directory, with a
     /// Start-menu shortcut. Signature-checked like an installer.
     PortableExe,
     /// No file-system side effects: holds in "installing" for a few ticks, then succeeds.
     Simulated,
+}
+
+/// An alternative build of the same release (e.g. ARM64 or portable variant alongside the
+/// primary x64 installer).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageVariant {
+    pub url: String,
+    pub sha256: String,
+    #[specta(type = crate::Num)]
+    pub size_bytes: u64,
+    pub strategy: InstallStrategy,
+    pub signer: Option<String>,
+    #[serde(default)]
+    pub unsigned: bool,
+    #[serde(default)]
+    pub machine_wide: bool,
+    #[serde(default)]
+    pub launch: Option<String>,
+    /// Target CPU architecture (`"x64"` or `"arm64"`); `None` matches any Windows architecture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arch: Option<String>,
 }
 
 /// One release of an app as the queue downloads and installs it.
@@ -63,12 +87,21 @@ pub struct Package {
     /// copies or links from the Start menu, and the first guess for "Open". `None` = found by name.
     #[serde(default)]
     pub launch: Option<String>,
+    /// Target CPU architecture of the primary package (`"x64"` or `"arm64"`); `None` = any/x64.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arch: Option<String>,
+    /// Alternative builds (portable build, ARM64 build) for this same app release.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<PackageVariant>,
 }
 
 impl InstallStrategy {
     /// Whether this strategy extracts/copies into the per-user portable folder (no installer).
     pub fn is_portable(&self) -> bool {
-        matches!(self, Self::PortableZip | Self::PortableExe)
+        matches!(
+            self,
+            Self::PortableZip | Self::Portable7z | Self::PortableExe
+        )
     }
 }
 
@@ -81,10 +114,56 @@ impl Package {
         }
         match self.strategy {
             InstallStrategy::Simulated => false,
-            InstallStrategy::PortableZip | InstallStrategy::Msix => true,
+            InstallStrategy::PortableZip | InstallStrategy::Portable7z | InstallStrategy::Msix => {
+                true
+            }
             InstallStrategy::Msi
             | InstallStrategy::ExeSilent { .. }
             | InstallStrategy::PortableExe => !self.unsigned && self.signer.is_some(),
+        }
+    }
+
+    /// Selects the best matching build for `host_arch` (`"x64"` or `"arm64"`) and the user's
+    /// "Prefer portable builds" preference.
+    pub fn select_for(&self, host_arch: &str, prefer_portable: bool) -> Self {
+        if self.variants.is_empty() {
+            return self.clone();
+        }
+        let mut best_score = variant_score(
+            self.arch.as_deref(),
+            self.strategy.is_portable(),
+            host_arch,
+            prefer_portable,
+        );
+        let mut chosen: Option<&PackageVariant> = None;
+        for variant in &self.variants {
+            let score = variant_score(
+                variant.arch.as_deref(),
+                variant.strategy.is_portable(),
+                host_arch,
+                prefer_portable,
+            );
+            if score > best_score {
+                best_score = score;
+                chosen = Some(variant);
+            }
+        }
+        match chosen {
+            Some(v) => Self {
+                app_id: self.app_id.clone(),
+                version: self.version.clone(),
+                url: Some(v.url.clone()),
+                sha256: Some(v.sha256.clone()),
+                size_bytes: v.size_bytes,
+                strategy: v.strategy.clone(),
+                signer: v.signer.clone(),
+                unsigned: v.unsigned,
+                machine_wide: v.machine_wide,
+                launch: v.launch.clone().or_else(|| self.launch.clone()),
+                arch: v.arch.clone(),
+                variants: Vec::new(),
+            },
+            None => self.clone(),
         }
     }
 
@@ -101,8 +180,32 @@ impl Package {
             unsigned: false,
             machine_wide: false,
             launch: None,
+            arch: None,
+            variants: Vec::new(),
         }
     }
+}
+
+fn variant_score(
+    pkg_arch: Option<&str>,
+    is_portable: bool,
+    host_arch: &str,
+    prefer_portable: bool,
+) -> i32 {
+    let arch_score = match pkg_arch {
+        Some(a) if a.eq_ignore_ascii_case(host_arch) => 4,
+        None => 2,
+        Some(a) if a.eq_ignore_ascii_case("x64") && host_arch.eq_ignore_ascii_case("arm64") => 1,
+        Some(_) => -10,
+    };
+    let portable_score = if prefer_portable && is_portable {
+        2
+    } else if !prefer_portable && !is_portable {
+        1
+    } else {
+        0
+    };
+    arch_score + portable_score
 }
 
 /// Megabytes as shown in the catalog (MiB) → bytes. Negative or non-finite sizes count as 0.

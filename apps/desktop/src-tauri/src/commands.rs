@@ -93,6 +93,44 @@ pub async fn install_open_folder(state: St<'_>, app_id: String) -> AppResult<()>
     state.open_install_folder(&app_id).await
 }
 
+#[tauri::command]
+#[specta::specta]
+pub async fn install_create_collection(
+    state: St<'_>,
+    name: String,
+    icon: String,
+    apps: Vec<String>,
+) -> AppResult<Library> {
+    state.create_collection(&name, &icon, apps).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn install_rename_collection(
+    state: St<'_>,
+    id: String,
+    name: String,
+    icon: Option<String>,
+) -> AppResult<Library> {
+    state.rename_collection(&id, &name, icon.as_deref()).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn install_delete_collection(state: St<'_>, id: String) -> AppResult<Library> {
+    state.delete_collection(&id).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn install_set_collection_apps(
+    state: St<'_>,
+    id: String,
+    apps: Vec<String>,
+) -> AppResult<Library> {
+    state.set_collection_apps(&id, apps).await
+}
+
 // --- downloads -----------------------------------------------------------------------------
 
 #[tauri::command]

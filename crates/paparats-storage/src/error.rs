@@ -15,6 +15,8 @@ pub enum StorageError {
     SchemaTooNew { found: u32, supported: u32 },
     #[error("{0} not found")]
     NotFound(String),
+    #[error("invalid value: {0}")]
+    Invalid(String),
     #[error("the database lock is poisoned")]
     Poisoned,
     #[error("could not create the database directory: {0}")]

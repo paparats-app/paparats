@@ -1,6 +1,8 @@
 //! DownloadService: the queue. Finished downloads are recorded by the engine bridge
 //! (`events::EngineBridge`) before `installed` is emitted.
 
+use std::sync::atomic::Ordering;
+
 use paparats_catalog::{CatalogSource, ChannelPackage, rules};
 use paparats_core::{DownloadRequest, DownloadSnapshot};
 use paparats_download::Job;
@@ -44,9 +46,15 @@ impl AppState {
                         "the channel manifest names another version than the catalog"
                     );
                 }
+                let host_arch = if std::env::consts::ARCH == "aarch64" {
+                    "arm64"
+                } else {
+                    "x64"
+                };
+                let prefer_portable = self.prefer_portable.load(Ordering::Relaxed);
                 Job {
                     request,
-                    package: found.package,
+                    package: found.package.select_for(host_arch, prefer_portable),
                 }
             }
             None => {
@@ -260,6 +268,8 @@ mod tests {
                 progress: 6.0,
                 received_mb: 1.2,
                 size_mb: 20.0,
+                speed_mb_s: None,
+                eta_secs: None,
             })
         );
     }

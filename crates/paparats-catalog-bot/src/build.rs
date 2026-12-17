@@ -48,6 +48,7 @@ fn strategy(app: &AppSpec) -> InstallStrategy {
         },
         Strategy::Msix => InstallStrategy::Msix,
         Strategy::PortableZip => InstallStrategy::PortableZip,
+        Strategy::Portable7z => InstallStrategy::Portable7z,
         Strategy::PortableExe => InstallStrategy::PortableExe,
     }
 }
@@ -65,7 +66,27 @@ fn package(app: &AppSpec, locked: &LockedApp) -> Package {
         unsigned: locked.file.unsigned,
         machine_wide: app.install.scope == Scope::Machine,
         launch: app.install.launch.clone(),
+        arch: Some("x64".to_owned()),
+        variants: locked.variants.clone(),
     }
+}
+
+fn screenshot_files(root: &Path, app_id: &str) -> Vec<String> {
+    let dir = root.join("screenshots").join(app_id);
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|name| {
+            let lower = name.to_ascii_lowercase();
+            lower.ends_with(".webp") || lower.ends_with(".png") || lower.ends_with(".jpg")
+        })
+        .collect();
+    names.sort();
+    names
 }
 
 fn app_entry(app: &AppSpec, locked: &LockedApp, base_url: &str, root: &Path) -> App {
@@ -93,8 +114,9 @@ fn app_entry(app: &AppSpec, locked: &LockedApp, base_url: &str, root: &Path) -> 
             .unwrap_or_else(|| "—".to_owned()),
         portable: matches!(
             app.install.strategy,
-            Strategy::PortableZip | Strategy::PortableExe
-        ),
+            Strategy::PortableZip | Strategy::Portable7z | Strategy::PortableExe
+        ) || app.source.portable_asset.is_some()
+            || locked.variants.iter().any(|v| v.strategy.is_portable()),
         pro: false,
         pro_note: None,
         tagline: Localized {
@@ -112,6 +134,10 @@ fn app_entry(app: &AppSpec, locked: &LockedApp, base_url: &str, root: &Path) -> 
         icon_url: icon
             .is_file()
             .then(|| format!("{base_url}icons/{}.png", app.id)),
+        screenshots: screenshot_files(root, &app.id)
+            .into_iter()
+            .map(|name| format!("{base_url}screenshots/{}/{name}", app.id))
+            .collect(),
         detection: app
             .detection
             .as_ref()
@@ -123,9 +149,11 @@ fn app_entry(app: &AppSpec, locked: &LockedApp, base_url: &str, root: &Path) -> 
             homepage: locked.repo.homepage.clone(),
             funding: locked.repo.funding.clone(),
             early,
+            prerelease: locked.release.prerelease,
             unsigned: locked.file.unsigned,
             needs_admin: app.install.scope == Scope::Machine,
             by_paparats_author: app.by_paparats_author,
+            history: locked.history.clone(),
         }),
     }
 }
@@ -390,6 +418,16 @@ pub fn write_site(
         if from.is_file() {
             let to = icons.join(format!("{}.png", app.id));
             fs::copy(&from, &to).map_err(|e| BotError::io(&to, e))?;
+        }
+        let shots = screenshot_files(root, &app.id);
+        if !shots.is_empty() {
+            let dest_dir = v1.join("screenshots").join(&app.id);
+            fs::create_dir_all(&dest_dir).map_err(|e| BotError::io(&dest_dir, e))?;
+            for name in shots {
+                let src = root.join("screenshots").join(&app.id).join(&name);
+                let dst = dest_dir.join(&name);
+                fs::copy(&src, &dst).map_err(|e| BotError::io(&dst, e))?;
+            }
         }
     }
     let mut rows = String::new();

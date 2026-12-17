@@ -31,6 +31,12 @@
   margin-bottom: var(--sp-10);
 }
 
+.statsActions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+}
+
 .statList {
   display: flex;
   flex-direction: column;

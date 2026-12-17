@@ -74,6 +74,10 @@ pub fn specta_builder<R: tauri::Runtime>() -> Builder<R> {
             commands::install_uninstall,
             commands::install_open,
             commands::install_open_folder,
+            commands::install_create_collection,
+            commands::install_rename_collection,
+            commands::install_delete_collection,
+            commands::install_set_collection_apps,
             // downloads
             commands::downloads_snapshot,
             commands::downloads_enqueue,
@@ -134,6 +138,8 @@ pub fn specta_builder<R: tauri::Runtime>() -> Builder<R> {
             CatalogChangedEvent
         ])
         .typ::<core::Catalog>()
+        .typ::<core::ReleaseRecord>()
+        .typ::<core::PackageVariant>()
         .typ::<core::ChannelInfo>()
         .typ::<core::ChannelSubscription>()
         .typ::<core::ChannelLookup>()

@@ -139,6 +139,30 @@ describe("tauri adapters: commands", () => {
       "install_open_folder",
       { appId: "vlc" },
     ],
+    [
+      "install.createCollection",
+      (s) => s.install.createCollection("Media", "play", ["vlc"]),
+      "install_create_collection",
+      { name: "Media", icon: "play", apps: ["vlc"] },
+    ],
+    [
+      "install.renameCollection",
+      (s) => s.install.renameCollection("media", "Video", "film"),
+      "install_rename_collection",
+      { id: "media", name: "Video", icon: "film" },
+    ],
+    [
+      "install.deleteCollection",
+      (s) => s.install.deleteCollection("media"),
+      "install_delete_collection",
+      { id: "media" },
+    ],
+    [
+      "install.setCollectionApps",
+      (s) => s.install.setCollectionApps("media", ["vlc", "obs"]),
+      "install_set_collection_apps",
+      { id: "media", apps: ["vlc", "obs"] },
+    ],
     ["downloads.getSnapshot", (s) => s.downloads.getSnapshot(), "downloads_snapshot", {}],
     [
       "downloads.enqueue",

@@ -113,6 +113,8 @@ impl Transfer for SimulatedTransfer {
                 progress(TransferProgress {
                     progress: pct,
                     received_mb: received_mb(size_mb, pct),
+                    speed_mb_s: None,
+                    eta_secs: None,
                 });
                 if pct >= 100.0 {
                     return Ok(TransferOutput::default());

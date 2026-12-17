@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use paparats_core::IsoDate;
+use paparats_core::{IsoDate, PackageVariant, ReleaseRecord};
 use serde::{Deserialize, Serialize};
 
 use crate::BotError;
@@ -35,6 +35,12 @@ pub struct LockedApp {
     pub pending: Option<Pending>,
     /// Last time the bot looked.
     pub checked: IsoDate,
+    /// Previous shipped releases (newest first, capped at 10) for the app page's Version history.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history: Vec<ReleaseRecord>,
+    /// Alternative package variants (ARM64, portable build) resolved for this same release.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<PackageVariant>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

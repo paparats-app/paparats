@@ -14,6 +14,9 @@ export const browse: LocaleCatalog<typeof En> = {
   platform: "Платформа",
   platWindows: "Windows",
   platPortable: "Партатыўная зборка",
+  filterNoAdmin: "Без правоў адміна",
+  filterInstalled: "Усталяваныя",
+  filterRising: "Новыя праекты",
   sortFeatured: "Рэкамендаваныя",
   sortNewest: "Новыя",
 };

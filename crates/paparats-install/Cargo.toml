@@ -21,6 +21,7 @@ tokio = { workspace = true, features = ["sync", "time", "rt", "process"] }
 # Portable ZIP packages. Deflate through flate2/zlib-rs (already in the tree) plus deflate64 (what
 # Explorer writes for large archives). Kept on 7.x (the version in Cargo.lock).
 zip = { workspace = true, features = ["deflate-flate2-zlib-rs", "deflate64"] }
+sevenz-rust2.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 # Authenticode (WinVerifyTrust + catalogs), elevation (ShellExecuteExW "runas"), shortcuts

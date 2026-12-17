@@ -38,6 +38,7 @@ export const app = {
   srcCommunityNote:
     "From {{channel}}, a community channel. Not reviewed by Paparats; downloaded from the author’s server.",
   early: "Early version",
+  prerelease: "Pre-release",
   byPaparatsAuthor: "By the author of Paparats",
   unsignedNote:
     "The author does not sign the installer. Paparats checks the file against the SHA-256 the catalog pinned.",

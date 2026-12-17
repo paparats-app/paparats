@@ -1,9 +1,9 @@
 import { useId, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "@/components/Icon";
-import { browseFilter, sortApps, type BrowseFilters } from "@/domain/apps";
+import { browseFilter, indexInstalled, sortApps, type BrowseFilters } from "@/domain/apps";
 import { useChannelContext, useLocale, useVisibleApps } from "@/hooks";
-import { useCatalog } from "@/queries";
+import { useCatalog, useLibrary } from "@/queries";
 import { StoreAppCard } from "@/screens/shared";
 import { useBrowseStore } from "@/stores/useBrowseStore";
 import styles from "./BrowseScreen.module.css";
@@ -15,12 +15,14 @@ export function BrowseResults({ filters }: { filters: BrowseFilters }) {
   const apps = useVisibleApps();
   const ctx = useChannelContext();
   const collections = useCatalog().data?.collections;
+  const installedList = useLibrary().data?.installed;
+  const installed = useMemo(() => indexInstalled(installedList ?? []), [installedList]);
   const clearAll = useBrowseStore((s) => s.clearAll);
   const countId = useId();
 
   const list = useMemo(
-    () => sortApps(browseFilter(apps, filters, ctx, collections), filters.sort, locale),
-    [apps, filters, ctx, collections, locale],
+    () => sortApps(browseFilter(apps, filters, ctx, collections, installed), filters.sort, locale),
+    [apps, filters, ctx, collections, installed, locale],
   );
 
   return (

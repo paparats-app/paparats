@@ -74,6 +74,10 @@ pub struct App {
     pub also_in: Vec<ChannelId>,
     /// Publisher icon URL from the catalog CDN; absent = monogram tile.
     pub icon_url: Option<String>,
+    /// Real screenshot URLs from the catalog CDN (`screenshots/<id>/*.webp`); empty when none
+    /// were published yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub screenshots: Vec<String>,
     /// How the inventory recognises this app on the PC; absent = only the portable copies Paparats
     /// extracted itself are found.
     pub detection: Option<AppDetection>,
@@ -81,6 +85,18 @@ pub struct App {
     /// the app's GitHub repository; the demo world has none.
     #[serde(default)]
     pub source: Option<AppSource>,
+}
+
+/// One historical release recorded in `lock.json` and exposed on the app page's Version history.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseRecord {
+    pub version: String,
+    pub date: IsoDate,
+    #[specta(type = crate::Num)]
+    pub size_mb: f64,
+    #[serde(default)]
+    pub notes: Vec<String>,
 }
 
 /// An app's GitHub repository and the facts the catalog bot read from it and from the release
@@ -102,6 +118,9 @@ pub struct AppSource {
     /// The version is a 0.x release (the project calls it early).
     #[serde(default)]
     pub early: bool,
+    /// The latest release in the catalog is marked as a GitHub pre-release.
+    #[serde(default)]
+    pub prerelease: bool,
     /// The author does not sign the installer; Paparats checks it against the catalog's
     /// SHA-256 only.
     #[serde(default)]
@@ -112,6 +131,9 @@ pub struct AppSource {
     /// Made by the author of Paparats (the app page says so, for transparency).
     #[serde(default)]
     pub by_paparats_author: bool,
+    /// Previous releases recorded by the catalog bot (newest first, capped at 10).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history: Vec<ReleaseRecord>,
 }
 
 impl App {

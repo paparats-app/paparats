@@ -49,17 +49,22 @@ function AppPage({ app, catalog }: { app: App; catalog: Catalog }) {
   const { t } = useTranslation();
   const [shot, setShot] = useState(0);
   const features = useFeatures();
-  const placeholderShots = !app.source;
+  const realShots = app.screenshots && app.screenshots.length > 0 ? app.screenshots : null;
+  const shots = realShots
+    ? realShots.map((src) => ({ src }))
+    : !app.source
+      ? PLACEHOLDER_SHOTS
+      : null;
   return (
     <div className={styles.page}>
       <BackLink label={t("common.back")} />
       <AppHeader app={app} />
 
-      {placeholderShots && (
+      {shots && (
         <>
           <h2 className={`${styles.heading} ${styles.shotsHeading}`}>{t("app.screenshots")}</h2>
           <ScreenshotViewer
-            shots={PLACEHOLDER_SHOTS}
+            shots={shots}
             index={shot}
             onIndexChange={setShot}
             tint={app.tint}

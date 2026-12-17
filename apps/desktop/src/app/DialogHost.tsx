@@ -1,5 +1,7 @@
 import { useDialogStore, type DialogState } from "@/stores/useDialogStore";
 import { AddChannelDialog } from "./dialogs/AddChannelDialog";
+import { BundleDialog } from "./dialogs/BundleDialog";
+import { CollectionDialog } from "./dialogs/CollectionDialog";
 import { ConfirmUninstallDialog } from "./dialogs/ConfirmUninstallDialog";
 import { PlanDialog } from "./dialogs/PlanDialog";
 import { ProxyDialog } from "./dialogs/ProxyDialog";
@@ -36,5 +38,9 @@ function renderDialog(dialog: DialogState) {
       return <ConfirmUninstallDialog appId={dialog.appId} />;
     case "proxy":
       return <ProxyDialog />;
+    case "collection":
+      return <CollectionDialog collectionId={dialog.collectionId} />;
+    case "bundle":
+      return <BundleDialog />;
   }
 }

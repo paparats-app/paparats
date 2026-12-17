@@ -88,6 +88,8 @@ windows = "0.62"
 windows-collections = "0.3"
 # Portable ZIP packages (features per crate). 7.x keeps the deflate64 support the installer needs.
 zip = { version = "7.2", default-features = false }
+# Pure-Rust 7z extraction for portable .7z packages (0.4).
+sevenz-rust2 = { version = "0.20", default-features = false, features = ["compress", "deflate"] }
 # OAuth tokens in the Windows Credential Manager.
 keyring = "4"
 keyring-core = "1"

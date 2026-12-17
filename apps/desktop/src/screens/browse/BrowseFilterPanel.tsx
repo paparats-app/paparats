@@ -21,6 +21,9 @@ const selectActions = (s: BrowseState) => ({
   toggleCategory: s.toggleCategory,
   togglePro: s.togglePro,
   togglePortable: s.togglePortable,
+  toggleInstalledOnly: s.toggleInstalledOnly,
+  toggleNoAdmin: s.toggleNoAdmin,
+  toggleRising: s.toggleRising,
   toggleSource: s.toggleSource,
   setSort: s.setSort,
 });
@@ -34,7 +37,11 @@ export function BrowseFilterPanel() {
   const { t } = useTranslation();
   const format = useFormat();
   const sortName = useId();
-  const categories = useCatalog().data?.categories;
+  const catalog = useCatalog().data;
+  const categories = catalog?.categories;
+  const hasRising = Boolean(
+    catalog?.collections.some((c) => c.id === "rising" && c.apps.length > 0),
+  );
   const apps = useVisibleApps();
   const ctx = useChannelContext();
   const features = useFeatures();
@@ -98,6 +105,23 @@ export function BrowseFilterPanel() {
           checked={filters.portable}
           onChange={() => actions.togglePortable()}
         />
+        <FilterCheckOption
+          label={t("browse.filterNoAdmin")}
+          checked={filters.noAdmin}
+          onChange={() => actions.toggleNoAdmin()}
+        />
+        <FilterCheckOption
+          label={t("browse.filterInstalled")}
+          checked={filters.installedOnly}
+          onChange={() => actions.toggleInstalledOnly()}
+        />
+        {hasRising && (
+          <FilterCheckOption
+            label={t("browse.filterRising")}
+            checked={filters.rising}
+            onChange={() => actions.toggleRising()}
+          />
+        )}
       </FilterGroup>
       {sources.length > 1 && (
         <FilterGroup label={t("common.source")}>

@@ -24,6 +24,21 @@ use crate::spec::{AppSpec, Catalog, Strategy};
 use crate::text;
 use crate::{BotError, today};
 
+/// Maximum historical releases retained per app in `lock.json`.
+const MAX_HISTORY: usize = 10;
+
+fn push_history(prev: &mut LockedApp) {
+    let record = paparats_core::ReleaseRecord {
+        version: prev.release.version.clone(),
+        date: prev.release.published.clone(),
+        size_mb: (prev.file.size as f64 / 1_048_576.0 * 10.0).round() / 10.0,
+        notes: prev.release.notes.clone(),
+    };
+    prev.history.retain(|r| r.version != record.version);
+    prev.history.insert(0, record);
+    prev.history.truncate(MAX_HISTORY);
+}
+
 /// A Rising project without a release for this long should leave the shelf (the bot says so).
 const STALE_RISING_DAYS: i64 = 120;
 
@@ -291,6 +306,8 @@ async fn resolve_app(
                         held: None,
                         pending: None,
                         checked: cx.date.clone(),
+                        history: Vec::new(),
+                        variants: Vec::new(),
                     },
                 );
                 Ok(Outcome::Added(version))
@@ -320,6 +337,7 @@ async fn resolve_app(
         let left = hours_left(&pending.since, cx.now, cx.quarantine_hours);
         let outcome = if left == 0 {
             let from = prev.release.version.clone();
+            push_history(&mut prev);
             prev.release = pending.release;
             prev.file = pending.file;
             Outcome::Updated {
@@ -341,6 +359,7 @@ async fn resolve_app(
     let outcome = match check_file(cx.github, app, Some(&prev), asset, cx.work, warnings).await? {
         Ok(file) if cx.quarantine_hours <= 0 => {
             let from = prev.release.version.clone();
+            push_history(&mut prev);
             prev.release = release;
             prev.file = file;
             prev.held = None;

@@ -89,6 +89,11 @@ export const common = {
   next: "Next",
   slideOf: "Slide {{index, number}} of {{total, number}}",
   installingNow: "Installing…",
+  speedMbS: "{{speed}} MB/s",
+  etaSeconds_one: "{{count, number}} s left",
+  etaSeconds_other: "{{count, number}} s left",
+  etaMinutes_one: "{{count, number}} min left",
+  etaMinutes_other: "{{count, number}} min left",
   retry: "Retry",
   restartRequired: "{{app}} updated. Restart Windows to finish.",
   downloadErrors: {

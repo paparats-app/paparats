@@ -120,6 +120,8 @@ mod tests {
                 unsigned: false,
                 machine_wide: false,
                 launch: None,
+                arch: None,
+                variants: Vec::new(),
             }],
         }
     }

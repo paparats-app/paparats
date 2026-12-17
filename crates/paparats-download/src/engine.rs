@@ -422,6 +422,8 @@ impl Inner {
                 progress: p.progress,
                 received_mb: p.received_mb,
                 size_mb: entry.job.request.size_mb,
+                speed_mb_s: p.speed_mb_s,
+                eta_secs: p.eta_secs,
             }
         };
         self.observer.progress(event);

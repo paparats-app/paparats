@@ -278,6 +278,8 @@ fn releases(channel_id: &str, generated: &str) -> ChannelManifest {
             unsigned: false,
             machine_wide: false,
             launch: None,
+            arch: None,
+            variants: Vec::new(),
         }],
     }
 }

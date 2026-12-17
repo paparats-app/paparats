@@ -153,6 +153,8 @@ fn publish(cdn: &Cdn) {
                 unsigned: false,
                 machine_wide: false,
                 launch: None,
+                arch: None,
+                variants: Vec::new(),
             }]
         } else {
             Vec::new()

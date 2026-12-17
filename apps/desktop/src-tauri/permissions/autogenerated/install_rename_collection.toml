@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-install-rename-collection"
+description = "Enables the install_rename_collection command without any pre-configured scope."
+commands.allow = ["install_rename_collection"]
+
+[[permission]]
+identifier = "deny-install-rename-collection"
+description = "Denies the install_rename_collection command without any pre-configured scope."
+commands.deny = ["install_rename_collection"]

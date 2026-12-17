@@ -84,10 +84,62 @@ fn staging_dir(app_dir: &Path, version: &str) -> PathBuf {
     app_dir.join(format!(".{version}.partial-{}-{nanos}", std::process::id()))
 }
 
+/// Archive format for portable extraction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArchiveKind {
+    Zip,
+    SevenZ,
+}
+
 /// Verifies `package` against `sha256`, extracts it and creates shortcuts. `launch` names the
 /// main program inside the archive (a relative path); without it the program is found by name.
 pub fn install(
     config: &InstallerConfig,
+    app_id: &str,
+    version: &str,
+    package: &Path,
+    sha256: Option<&str>,
+    options: PortableOptions<'_>,
+    cancel: &AtomicBool,
+) -> Result<PortableInstall, InstallError> {
+    install_archive(
+        config,
+        ArchiveKind::Zip,
+        app_id,
+        version,
+        package,
+        sha256,
+        options,
+        cancel,
+    )
+}
+
+/// Same as [`install`] for `.7z` archives.
+pub fn install_7z(
+    config: &InstallerConfig,
+    app_id: &str,
+    version: &str,
+    package: &Path,
+    sha256: Option<&str>,
+    options: PortableOptions<'_>,
+    cancel: &AtomicBool,
+) -> Result<PortableInstall, InstallError> {
+    install_archive(
+        config,
+        ArchiveKind::SevenZ,
+        app_id,
+        version,
+        package,
+        sha256,
+        options,
+        cancel,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn install_archive(
+    config: &InstallerConfig,
+    kind: ArchiveKind,
     app_id: &str,
     version: &str,
     package: &Path,
@@ -106,7 +158,10 @@ pub fn install(
     check_disk_space(&app_dir, archive_bytes)?;
     let staging = staging_dir(&app_dir, version);
     fs::create_dir(&staging)?;
-    let extracted = archive::extract(&file, &staging, config.archive_limits, cancel);
+    let extracted = match kind {
+        ArchiveKind::Zip => archive::extract(&file, &staging, config.archive_limits, cancel),
+        ArchiveKind::SevenZ => archive::extract_7z(&file, &staging, config.archive_limits, cancel),
+    };
     drop(file);
     if let Err(e) = extracted {
         let _ = fs::remove_dir_all(&staging);

@@ -77,6 +77,10 @@ export interface InstallService {
   /** Launches an installed app. */
   open(appId: string): Promise<void>;
   openInstallFolder(appId: string): Promise<void>;
+  createCollection(name: string, icon: string, apps: string[]): Promise<Library>;
+  renameCollection(id: string, name: string, icon?: string): Promise<Library>;
+  deleteCollection(id: string): Promise<Library>;
+  setCollectionApps(id: string, apps: string[]): Promise<Library>;
 }
 
 // ---------------------------------------------------------------------------------------------

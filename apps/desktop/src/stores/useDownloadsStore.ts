@@ -38,6 +38,11 @@ export interface DownloadEventOutcome {
   unknown: boolean;
 }
 
+export interface DownloadMetrics {
+  speedMbS?: number | null;
+  etaSecs?: number | null;
+}
+
 export interface DownloadsState {
   items: Record<AppId, DownloadItem>;
   /** Queue order (by insertion). */
@@ -47,6 +52,8 @@ export interface DownloadsState {
   justUpdated: Record<AppId, true>;
   /** Failures kept per app so the UI can explain what happened and offer Retry. */
   errors: Record<AppId, DownloadFailure>;
+  /** Live throughput & ETA reported by real HTTP transfers. */
+  metrics: Record<AppId, DownloadMetrics>;
 
   /** Replaces the queue with the service's snapshot. */
   applySnapshot(snapshot: DownloadSnapshot): void;
@@ -101,6 +108,7 @@ export const useDownloadsStore = create<DownloadsState>()((set, get) => {
     batch: null,
     justUpdated: {},
     errors: {},
+    metrics: {},
 
     applySnapshot(snapshot) {
       const items = Object.fromEntries(snapshot.items.map((i) => [i.appId, i]));
@@ -113,12 +121,18 @@ export const useDownloadsStore = create<DownloadsState>()((set, get) => {
     },
 
     applyEvent(event) {
-      const { items, order, batch, justUpdated, errors } = get();
+      const { items, order, batch, justUpdated, errors, metrics } = get();
       if (event.type === "progress") {
-        const { appId, progress, sizeMb } = event.payload;
+        const { appId, progress, sizeMb, speedMbS, etaSecs } = event.payload;
         const item = items[appId];
         if (!item) return { ...NOTHING, unknown: true };
-        set({ items: { ...items, [appId]: { ...item, progress, sizeMb } } });
+        set({
+          items: { ...items, [appId]: { ...item, progress, sizeMb } },
+          metrics:
+            speedMbS !== undefined || etaSecs !== undefined
+              ? { ...metrics, [appId]: { speedMbS, etaSecs } }
+              : metrics,
+        });
         return NOTHING;
       }
 
@@ -173,6 +187,7 @@ export const useDownloadsStore = create<DownloadsState>()((set, get) => {
             batch: batchDone ? null : batch,
             justUpdated: installed?.update ? { ...justUpdated, [appId]: true } : justUpdated,
             errors: nextErrors,
+            metrics: without(metrics, appId),
           });
           return {
             installed,

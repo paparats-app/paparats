@@ -47,6 +47,7 @@ export const app: LocaleCatalog<typeof En> = {
   srcCommunityNote:
     "З канала {{channel}} (супольнасць). Не праверана Paparats; загружаецца з сервера аўтара.",
   early: "Ранняя версія",
+  prerelease: "Папярэдні выпуск",
   byPaparatsAuthor: "Ад аўтара Paparats",
   unsignedNote:
     "Аўтар не падпісвае ўсталёўшчык. Paparats правярае файл па SHA-256, замацаваным у каталогу.",

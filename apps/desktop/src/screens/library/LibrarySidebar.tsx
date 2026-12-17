@@ -8,6 +8,7 @@ import { pickText } from "@/domain/text";
 import { useLocale } from "@/hooks";
 import { useFormat } from "@/i18n/format";
 import { useLibraryActions } from "@/queries";
+import { useDialogStore } from "@/stores/useDialogStore";
 import { useLibraryStore } from "@/stores/useLibraryStore";
 import { useUiStore } from "@/stores/useUiStore";
 import type { LibraryModel } from "./useLibraryModel";
@@ -35,6 +36,7 @@ export function LibrarySidebar({ model }: { model: LibraryModel }) {
   const openId = useLibraryStore((s) => s.collection);
   const openCollection = useLibraryStore((s) => s.openCollection);
   const setFilter = useLibraryStore((s) => s.setFilter);
+  const openDialog = useDialogStore((s) => s.open);
   const { rescan } = useLibraryActions();
   const notify = useUiStore((s) => s.notify);
   const [rescanning, setRescanning] = useState(false);
@@ -62,15 +64,25 @@ export function LibrarySidebar({ model }: { model: LibraryModel }) {
           <h2 id={ids.stats} className={styles.title}>
             {t("library.libraryStats")}
           </h2>
-          <button
-            type="button"
-            className={styles.add}
-            aria-label={t("library.rescan")}
-            aria-busy={rescanning || undefined}
-            onClick={runRescan}
-          >
-            <Icon name="refresh-cw" size={14} strokeWidth={2} />
-          </button>
+          <div className={styles.statsActions}>
+            <button
+              type="button"
+              className={styles.add}
+              aria-label={t("library.bundleTitle")}
+              onClick={() => openDialog({ kind: "bundle" })}
+            >
+              <Icon name="package" size={14} strokeWidth={2} />
+            </button>
+            <button
+              type="button"
+              className={styles.add}
+              aria-label={t("library.rescan")}
+              aria-busy={rescanning || undefined}
+              onClick={runRescan}
+            >
+              <Icon name="refresh-cw" size={14} strokeWidth={2} />
+            </button>
+          </div>
         </div>
         <div className={styles.statList}>
           <StatTile
@@ -105,9 +117,12 @@ export function LibrarySidebar({ model }: { model: LibraryModel }) {
           <h2 id={ids.collections} className={styles.title}>
             {t("common.collections")}
           </h2>
-          {/* Creating collections is not designed yet: + and "New collection" do nothing, as in
-              the prototype (they keep its hover states). */}
-          <button type="button" className={styles.add} aria-label={t("library.newCollection")}>
+          <button
+            type="button"
+            className={styles.add}
+            aria-label={t("library.newCollection")}
+            onClick={() => openDialog({ kind: "collection" })}
+          >
             <Icon name="plus" size={16} strokeWidth={2} />
           </button>
         </div>
@@ -129,7 +144,11 @@ export function LibrarySidebar({ model }: { model: LibraryModel }) {
             </button>
           );
         })}
-        <button type="button" className={`${styles.item} ${styles.newItem}`}>
+        <button
+          type="button"
+          className={`${styles.item} ${styles.newItem}`}
+          onClick={() => openDialog({ kind: "collection" })}
+        >
           <Icon name="plus" size={16} strokeWidth={2} />
           <span className={styles.itemLabel}>{t("library.newCollection")}</span>
         </button>

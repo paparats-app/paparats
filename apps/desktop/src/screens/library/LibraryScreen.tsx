@@ -15,6 +15,7 @@ import { Tabs } from "@/components/Tabs";
 import type { LibrarySort, LibraryTab, LibraryView } from "@/domain/apps";
 import { pickText } from "@/domain/text";
 import { useLocale } from "@/hooks";
+import { useDialogStore } from "@/stores/useDialogStore";
 import { useLibraryStore } from "@/stores/useLibraryStore";
 import { LibraryAppCard, LibraryAppRow } from "./LibraryItems";
 import { LibrarySidebar } from "./LibrarySidebar";
@@ -73,6 +74,7 @@ function LibraryContent({ model, onBrowse }: { model: LibraryModel; onBrowse: ()
   const setView = useLibraryStore((s) => s.setView);
   const openCollection = useLibraryStore((s) => s.openCollection);
   const closeCollection = useLibraryStore((s) => s.closeCollection);
+  const openDialog = useDialogStore((s) => s.open);
 
   const tabs: ReadonlyArray<{ value: LibraryTab; label: string; count: number }> = [
     { value: "installed", label: t("library.tabInstalled"), count: model.counts.installed },
@@ -160,6 +162,14 @@ function LibraryContent({ model, onBrowse }: { model: LibraryModel; onBrowse: ()
                 <span className={styles.crumbTitle} aria-current="page">
                   {pickText(open.label, locale)}
                 </span>
+                {open.id !== "all" && (
+                  <Button
+                    size="sm"
+                    onClick={() => openDialog({ kind: "collection", collectionId: open.id })}
+                  >
+                    {t("library.editCollection")}
+                  </Button>
+                )}
               </nav>
             )}
             <LibraryList model={model} view={view} label={tabLabel} />

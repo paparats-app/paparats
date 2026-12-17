@@ -75,6 +75,11 @@ export function AppHeader({ app }: { app: App }) {
           </Chip>
           {features.pro && app.pro && <ProPill label={t("common.pro")} className={styles.pro} />}
           {project?.early && <Chip className={styles.chip}>{t("app.early")}</Chip>}
+          {project?.prerelease && (
+            <Chip tone="outline" className={styles.chip}>
+              {t("app.prerelease")}
+            </Chip>
+          )}
           {project?.byPaparatsAuthor && (
             <Chip tone="outline" className={styles.chip}>
               {t("app.byPaparatsAuthor")}

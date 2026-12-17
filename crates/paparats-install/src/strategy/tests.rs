@@ -35,6 +35,8 @@ fn package(app_id: &str, version: &str, strategy: InstallStrategy, file: Option<
         unsigned: false,
         machine_wide: false,
         launch: None,
+        arch: None,
+        variants: Vec::new(),
     }
 }
 

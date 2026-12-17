@@ -11,6 +11,9 @@ export const browse = {
   platform: "Platform",
   platWindows: "Windows",
   platPortable: "Portable build",
+  filterNoAdmin: "No admin required",
+  filterInstalled: "Installed",
+  filterRising: "Rising",
   sortFeatured: "Featured",
   sortNewest: "Newest",
 } as const;

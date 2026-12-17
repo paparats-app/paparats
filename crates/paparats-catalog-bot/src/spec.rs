@@ -50,6 +50,12 @@ pub struct SourceSpec {
     pub repo: String,
     /// Regular expression the release file's name must match.
     pub asset: String,
+    /// Optional ARM64 Windows release file regex (multi-arch packages).
+    #[serde(default)]
+    pub asset_arm64: Option<String>,
+    /// Optional portable build regex when an app offers both an installer and a portable archive.
+    #[serde(default)]
+    pub portable_asset: Option<String>,
     /// Only releases whose tag starts with this (monorepos).
     #[serde(default)]
     pub tag_prefix: Option<String>,
@@ -65,6 +71,7 @@ pub enum Strategy {
     ExeSilent,
     Msix,
     PortableZip,
+    Portable7z,
     PortableExe,
 }
 
@@ -91,9 +98,13 @@ pub struct InstallSpec {
     #[serde(default)]
     pub launch: Option<String>,
     /// `auto` (pin the signer seen first), `none` (the author signs nothing) or a signer's
-    /// common name. Ignored for ZIP and MSIX.
+    /// common name. Ignored for ZIP, 7z and MSIX.
     #[serde(default = "auto")]
     pub signer: String,
+    /// Strategy for the optional `source.portableAsset` variant (`portableZip`, `portable7z`,
+    /// `portableExe`).
+    #[serde(default)]
+    pub portable_strategy: Option<Strategy>,
 }
 
 fn auto() -> String {
@@ -265,6 +276,16 @@ pub fn validate(catalog: &Catalog, root: &Path) -> Result<(), BotError> {
         if let Err(e) = Regex::new(&app.source.asset) {
             problems.push(format!("{id}: source.asset does not compile: {e}"));
         }
+        if let Some(rx) = &app.source.asset_arm64
+            && let Err(e) = Regex::new(rx)
+        {
+            problems.push(format!("{id}: source.assetArm64 does not compile: {e}"));
+        }
+        if let Some(rx) = &app.source.portable_asset
+            && let Err(e) = Regex::new(rx)
+        {
+            problems.push(format!("{id}: source.portableAsset does not compile: {e}"));
+        }
         if !app.source.repo.contains('/') || app.source.repo.split('/').count() != 2 {
             problems.push(format!("{id}: source.repo must be owner/name"));
         }
@@ -279,13 +300,23 @@ pub fn validate(catalog: &Catalog, root: &Path) -> Result<(), BotError> {
         }
         let portable = matches!(
             app.install.strategy,
-            Strategy::PortableZip | Strategy::PortableExe
+            Strategy::PortableZip | Strategy::Portable7z | Strategy::PortableExe
         );
         if !portable && app.detection.is_none() {
             problems.push(format!("{id}: installers need [detection] rules"));
         }
         if app.install.strategy == Strategy::ExeSilent && app.install.args.is_empty() {
             problems.push(format!("{id}: exeSilent needs silent args"));
+        }
+        if let Some(ps) = app.install.portable_strategy
+            && !matches!(
+                ps,
+                Strategy::PortableZip | Strategy::Portable7z | Strategy::PortableExe
+            )
+        {
+            problems.push(format!(
+                "{id}: install.portableStrategy must be portableZip, portable7z or portableExe"
+            ));
         }
         if let Some(detection) = &app.detection
             && let Some(rx) = &detection.display_name_regex

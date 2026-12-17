@@ -1,7 +1,7 @@
 //! Library: the inventory of this PC (installed apps), favorites, collections, and the activity
 //! log written when a download finishes.
 
-use paparats_core::{ActivityKind, InstalledApp, IsoDate, Library, LibraryCollection};
+use paparats_core::{ActivityKind, InstalledApp, IsoDate, Library, LibraryCollection, Text};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::{Result, Storage, StorageError, account, from_json, to_json};
@@ -163,6 +163,138 @@ impl Storage {
             Ok::<_, StorageError>(())
         })
     }
+
+    /// Creates a new user library collection with `name` and Lucide `icon`, returning the updated
+    /// library.
+    pub fn create_collection(&self, name: &str, icon: &str, apps: Vec<String>) -> Result<Library> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err(StorageError::Invalid("collection name is empty".into()));
+        }
+        let icon = if icon.trim().is_empty() {
+            "folder"
+        } else {
+            icon.trim()
+        };
+        self.with_tx(|tx| {
+            let existing = collections(tx)?;
+            let base = slug_for(trimmed);
+            let mut id = base.clone();
+            let mut suffix = 2u32;
+            while existing.iter().any(|c| c.id == id) {
+                id = format!("{base}-{suffix}");
+                suffix = suffix.saturating_add(1);
+            }
+            let next_pos: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(position), -1) + 1 FROM library_collections",
+                [],
+                |r| r.get(0),
+            )?;
+            let collection = LibraryCollection {
+                id,
+                icon: icon.to_owned(),
+                label: Text::Plain(trimmed.to_owned()),
+                apps: Some(dedup_ids(apps)),
+            };
+            insert_collection(tx, next_pos, &collection)?;
+            library(tx)
+        })
+    }
+
+    /// Renames a custom user collection (cannot rename the built-in `"all"` collection).
+    pub fn rename_collection(&self, id: &str, name: &str, icon: Option<&str>) -> Result<Library> {
+        let trimmed = name.trim();
+        if id == "all" || trimmed.is_empty() {
+            return Err(StorageError::Invalid("invalid collection rename".into()));
+        }
+        self.with_tx(|tx| {
+            let row: Option<(i64, String)> = tx
+                .query_row(
+                    "SELECT position, data FROM library_collections WHERE id = ?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let Some((pos, raw)) = row else {
+                return Err(StorageError::NotFound(format!("collection {id}")));
+            };
+            let mut collection: LibraryCollection = from_json(&raw)?;
+            collection.label = Text::Plain(trimmed.to_owned());
+            if let Some(i) = icon.map(str::trim).filter(|s| !s.is_empty()) {
+                collection.icon = i.to_owned();
+            }
+            insert_collection(tx, pos, &collection)?;
+            library(tx)
+        })
+    }
+
+    /// Deletes a custom user collection (cannot delete the built-in `"all"` collection).
+    pub fn delete_collection(&self, id: &str) -> Result<Library> {
+        if id == "all" {
+            return Err(StorageError::Invalid(
+                "cannot delete the built-in collection".into(),
+            ));
+        }
+        self.with_tx(|tx| {
+            tx.execute("DELETE FROM library_collections WHERE id = ?1", [id])?;
+            library(tx)
+        })
+    }
+
+    /// Replaces the app list of a custom collection (cannot modify `"all"`).
+    pub fn set_collection_apps(&self, id: &str, apps: Vec<String>) -> Result<Library> {
+        if id == "all" {
+            return Err(StorageError::Invalid(
+                "cannot edit apps of the built-in collection".into(),
+            ));
+        }
+        self.with_tx(|tx| {
+            let row: Option<(i64, String)> = tx
+                .query_row(
+                    "SELECT position, data FROM library_collections WHERE id = ?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let Some((pos, raw)) = row else {
+                return Err(StorageError::NotFound(format!("collection {id}")));
+            };
+            let mut collection: LibraryCollection = from_json(&raw)?;
+            collection.apps = Some(dedup_ids(apps));
+            insert_collection(tx, pos, &collection)?;
+            library(tx)
+        })
+    }
+}
+
+fn slug_for(name: &str) -> String {
+    let mut out = String::new();
+    let mut prev_dash = false;
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            prev_dash = false;
+        } else if !prev_dash && !out.is_empty() {
+            out.push('-');
+            prev_dash = true;
+        }
+    }
+    let trimmed = out.trim_end_matches('-');
+    if trimmed.is_empty() || trimmed == "all" {
+        "collection".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn dedup_ids(apps: Vec<String>) -> Vec<String> {
+    let mut seen = Vec::new();
+    for id in apps {
+        if !seen.contains(&id) {
+            seen.push(id);
+        }
+    }
+    seen
 }
 
 #[cfg(test)]
@@ -249,5 +381,47 @@ mod tests {
         assert_eq!(after.activity[1].kind, ActivityKind::Updated);
         assert_eq!(after.activity[1].date, "2026-09-16");
         assert_eq!(after.activity[2], before.activity[0]);
+    }
+
+    #[test]
+    fn custom_collections_crud() {
+        let s = seeded();
+        let lib = s
+            .create_collection("Media Tools", "play", vec!["vlc".into(), "vlc".into()])
+            .unwrap();
+        let created = lib
+            .collections
+            .iter()
+            .find(|c| c.id == "media-tools")
+            .unwrap();
+        assert_eq!(created.apps.as_deref(), Some(&["vlc".to_owned()][..]));
+
+        let lib = s
+            .set_collection_apps("media-tools", vec!["vlc".into(), "obs".into()])
+            .unwrap();
+        assert_eq!(
+            lib.collections
+                .iter()
+                .find(|c| c.id == "media-tools")
+                .unwrap()
+                .apps
+                .as_deref(),
+            Some(&["vlc".to_owned(), "obs".to_owned()][..])
+        );
+
+        let lib = s
+            .rename_collection("media-tools", "Video", Some("film"))
+            .unwrap();
+        let renamed = lib
+            .collections
+            .iter()
+            .find(|c| c.id == "media-tools")
+            .unwrap();
+        assert_eq!(renamed.label, Text::Plain("Video".into()));
+        assert_eq!(renamed.icon, "film");
+
+        assert!(s.delete_collection("all").is_err());
+        let lib = s.delete_collection("media-tools").unwrap();
+        assert!(!lib.collections.iter().any(|c| c.id == "media-tools"));
     }
 }

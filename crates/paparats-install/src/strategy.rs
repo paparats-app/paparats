@@ -318,6 +318,7 @@ impl StrategyInstaller {
     async fn install_portable(
         &self,
         request: InstallRequest<'_>,
+        kind: portable::ArchiveKind,
         gate: &mut Gate,
     ) -> Result<InstallOutcome, InstallError> {
         let path = request.file.ok_or(InstallError::MissingFile)?.to_path_buf();
@@ -327,6 +328,11 @@ impl StrategyInstaller {
         let (prev_shortcut, prev_desktop) = match &previous {
             Some(
                 Receipt::PortableZip {
+                    shortcut,
+                    desktop_shortcut,
+                    ..
+                }
+                | Receipt::Portable7z {
                     shortcut,
                     desktop_shortcut,
                     ..
@@ -351,36 +357,60 @@ impl StrategyInstaller {
         );
         let custom_for_install = custom_dir.clone();
         let placed = blocking(gate, move |cancel| {
-            portable::install(
-                &config,
-                &id,
-                &version,
-                &path,
-                sha256.as_deref(),
-                portable::PortableOptions {
-                    apps_dir: custom_for_install.as_deref(),
-                    launch: launch.as_deref(),
-                    existing_shortcut: prev_shortcut.as_deref(),
-                    create_desktop_shortcut: create_desktop,
-                    existing_desktop_shortcut: prev_desktop.as_deref(),
-                },
-                cancel,
-            )
+            let opts = portable::PortableOptions {
+                apps_dir: custom_for_install.as_deref(),
+                launch: launch.as_deref(),
+                existing_shortcut: prev_shortcut.as_deref(),
+                create_desktop_shortcut: create_desktop,
+                existing_desktop_shortcut: prev_desktop.as_deref(),
+            };
+            match kind {
+                portable::ArchiveKind::Zip => portable::install(
+                    &config,
+                    &id,
+                    &version,
+                    &path,
+                    sha256.as_deref(),
+                    opts,
+                    cancel,
+                ),
+                portable::ArchiveKind::SevenZ => portable::install_7z(
+                    &config,
+                    &id,
+                    &version,
+                    &path,
+                    sha256.as_deref(),
+                    opts,
+                    cancel,
+                ),
+            }
         })
         .await?;
-        self.receipts.save(
-            &app_id,
-            &Receipt::PortableZip {
+        let receipt = match kind {
+            portable::ArchiveKind::Zip => Receipt::PortableZip {
                 version: request.package.version.clone(),
                 dir: placed.dir.clone(),
                 shortcut: placed.shortcut.clone(),
                 desktop_shortcut: placed.desktop_shortcut.clone(),
             },
-        )?;
+            portable::ArchiveKind::SevenZ => Receipt::Portable7z {
+                version: request.package.version.clone(),
+                dir: placed.dir.clone(),
+                shortcut: placed.shortcut.clone(),
+                desktop_shortcut: placed.desktop_shortcut.clone(),
+            },
+        };
+        self.receipts.save(&app_id, &receipt)?;
         // An update replaces the previous version: remove what it left that the new one does
         // not reuse (best effort — the new version is installed either way).
         if let Some(
             Receipt::PortableZip {
+                dir,
+                shortcut,
+                desktop_shortcut,
+                ..
+            }
+            | Receipt::Portable7z {
                 dir,
                 shortcut,
                 desktop_shortcut,
@@ -414,7 +444,11 @@ impl StrategyInstaller {
                 tracing::warn!(app = %app_id, "could not remove the previous portable version");
             }
         }
-        tracing::info!(app = %app_id, strategy = "portableZip", "installed");
+        let strategy_name = match kind {
+            portable::ArchiveKind::Zip => "portableZip",
+            portable::ArchiveKind::SevenZ => "portable7z",
+        };
+        tracing::info!(app = %app_id, strategy = strategy_name, "installed");
         Ok(InstallOutcome::ok(Self::installed(&request)))
     }
 
@@ -430,6 +464,11 @@ impl StrategyInstaller {
         let (prev_shortcut, prev_desktop) = match &previous {
             Some(
                 Receipt::PortableZip {
+                    shortcut,
+                    desktop_shortcut,
+                    ..
+                }
+                | Receipt::Portable7z {
                     shortcut,
                     desktop_shortcut,
                     ..
@@ -479,6 +518,12 @@ impl StrategyInstaller {
         )?;
         if let Some(
             Receipt::PortableZip {
+                dir,
+                shortcut,
+                desktop_shortcut,
+                ..
+            }
+            | Receipt::Portable7z {
                 dir,
                 shortcut,
                 desktop_shortcut,
@@ -552,6 +597,12 @@ impl StrategyInstaller {
                 desktop_shortcut,
                 ..
             }
+            | Receipt::Portable7z {
+                dir,
+                shortcut,
+                desktop_shortcut,
+                ..
+            }
             | Receipt::PortableExe {
                 dir,
                 shortcut,
@@ -592,7 +643,14 @@ impl Installer for StrategyInstaller {
                 InstallStrategy::Msi => self.install_msi(request, gate).await,
                 InstallStrategy::ExeSilent { args } => self.install_exe(request, args, gate).await,
                 InstallStrategy::Msix => self.install_msix(request, gate).await,
-                InstallStrategy::PortableZip => self.install_portable(request, gate).await,
+                InstallStrategy::PortableZip => {
+                    self.install_portable(request, portable::ArchiveKind::Zip, gate)
+                        .await
+                }
+                InstallStrategy::Portable7z => {
+                    self.install_portable(request, portable::ArchiveKind::SevenZ, gate)
+                        .await
+                }
                 InstallStrategy::PortableExe => self.install_portable_exe(request, gate).await,
             }
         })
@@ -642,9 +700,9 @@ impl Installer for StrategyInstaller {
 
     fn shortcut(&self, app_id: &str) -> Option<std::path::PathBuf> {
         match self.receipts.load(app_id).ok().flatten()? {
-            Receipt::PortableZip { shortcut, .. } | Receipt::PortableExe { shortcut, .. } => {
-                shortcut.filter(|path| path.is_file())
-            }
+            Receipt::PortableZip { shortcut, .. }
+            | Receipt::Portable7z { shortcut, .. }
+            | Receipt::PortableExe { shortcut, .. } => shortcut.filter(|path| path.is_file()),
             _ => None,
         }
     }

@@ -38,6 +38,13 @@ pub enum Receipt {
         #[serde(default)]
         desktop_shortcut: Option<PathBuf>,
     },
+    Portable7z {
+        version: String,
+        dir: PathBuf,
+        shortcut: Option<PathBuf>,
+        #[serde(default)]
+        desktop_shortcut: Option<PathBuf>,
+    },
     /// A single-file program copied into `dir`.
     PortableExe {
         version: String,
@@ -55,6 +62,7 @@ impl Receipt {
             Self::ExeSilent { .. } => "exeSilent",
             Self::Msix { .. } => "msix",
             Self::PortableZip { .. } => "portableZip",
+            Self::Portable7z { .. } => "portable7z",
             Self::PortableExe { .. } => "portableExe",
         }
     }

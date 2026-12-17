@@ -16,6 +16,10 @@ export interface LibraryActions {
   uninstall(appId: AppId): Promise<Library>;
   open(appId: AppId): Promise<void>;
   openInstallFolder(appId: AppId): Promise<void>;
+  createCollection(name: string, icon: string, apps: AppId[]): Promise<Library>;
+  renameCollection(id: string, name: string, icon?: string): Promise<Library>;
+  deleteCollection(id: string): Promise<Library>;
+  setCollectionApps(id: string, apps: AppId[]): Promise<Library>;
 }
 
 export function useLibraryActions(): LibraryActions {
@@ -33,6 +37,10 @@ export function useLibraryActions(): LibraryActions {
       uninstall: (appId) => write(install.uninstall(appId)),
       open: (appId) => install.open(appId),
       openInstallFolder: (appId) => install.openInstallFolder(appId),
+      createCollection: (name, icon, apps) => write(install.createCollection(name, icon, apps)),
+      renameCollection: (id, name, icon) => write(install.renameCollection(id, name, icon)),
+      deleteCollection: (id) => write(install.deleteCollection(id)),
+      setCollectionApps: (id, apps) => write(install.setCollectionApps(id, apps)),
     };
   }, [install, queryClient]);
 }

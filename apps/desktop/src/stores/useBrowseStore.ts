@@ -17,6 +17,9 @@ export interface BrowseState extends BrowseFilters {
   toggleCategory(id: CategoryId): void;
   togglePro(): void;
   togglePortable(): void;
+  toggleInstalledOnly(): void;
+  toggleNoAdmin(): void;
+  toggleRising(): void;
   setSort(sort: BrowseSort): void;
   toggleSource(id: ChannelId): void;
   /** Unsubscribing or pausing a channel also drops it from the source filter. */
@@ -48,6 +51,15 @@ export const useBrowseStore = create<BrowseState>()((set) => ({
   togglePortable() {
     set((s) => ({ portable: !s.portable, collection: null }));
   },
+  toggleInstalledOnly() {
+    set((s) => ({ installedOnly: !s.installedOnly, collection: null }));
+  },
+  toggleNoAdmin() {
+    set((s) => ({ noAdmin: !s.noAdmin, collection: null }));
+  },
+  toggleRising() {
+    set((s) => ({ rising: !s.rising, collection: null }));
+  },
   setSort(sort) {
     set({ sort, collection: null });
   },
@@ -74,6 +86,9 @@ export function selectBrowseFilters(s: BrowseState): BrowseFilters {
     categories: s.categories,
     pro: s.pro,
     portable: s.portable,
+    installedOnly: s.installedOnly,
+    noAdmin: s.noAdmin,
+    rising: s.rising,
     sort: s.sort,
     collection: s.collection,
     sources: s.sources,

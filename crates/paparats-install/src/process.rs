@@ -45,8 +45,8 @@ pub fn command(run: &Run) -> Command {
     cmd
 }
 
-/// Runs the installer to completion and returns its exit code. A timed-out installer is killed
-/// (its own process; children it spawned are not tracked).
+/// Runs the installer to completion and returns its exit code. A timed-out non-elevated installer
+/// has its entire process tree terminated via a Windows Job Object.
 pub async fn run(run: Run) -> Result<i32, InstallError> {
     if run.elevate {
         let params = args::join_windows_args(&run.args)?;
@@ -55,6 +55,7 @@ pub async fn run(run: Run) -> Result<i32, InstallError> {
         })
         .await?;
     }
+    let job = sys::ProcessJob::create();
     let mut child = tokio::process::Command::from(command(&run))
         .kill_on_drop(false)
         .spawn()
@@ -62,9 +63,15 @@ pub async fn run(run: Run) -> Result<i32, InstallError> {
             Some(ERROR_ELEVATION_REQUIRED) => InstallError::NeedsMachineWide,
             _ => InstallError::Io(e),
         })?;
+    if let (Some(job), Some(pid)) = (&job, child.id()) {
+        job.assign(pid);
+    }
     match tokio::time::timeout(run.timeout, child.wait()).await {
         Ok(status) => Ok(status?.code().unwrap_or(-1)),
         Err(_) => {
+            if let Some(job) = &job {
+                job.terminate();
+            }
             let _ = child.start_kill();
             let _ = child.wait().await;
             Err(InstallError::TimedOut)

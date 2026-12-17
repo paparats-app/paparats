@@ -8,7 +8,8 @@ export type DialogState =
   | { kind: "trustConfirm"; channelId: ChannelId }
   | { kind: "report"; target: ReportTarget }
   | { kind: "suggestIdea"; appId?: AppId }
-  | { kind: "releaseIdea"; ideaId: string };
+  | { kind: "releaseIdea"; ideaId: string }
+  | { kind: "confirmUninstall"; appId: AppId };
 
 export interface DialogStoreState {
   dialog: DialogState | null;

@@ -68,6 +68,8 @@ export interface CatalogService {
 
 export interface InstallService {
   getLibrary(): Promise<Library>;
+  /** Forces a fresh inventory scan of this PC and returns the updated library. */
+  rescan(): Promise<Library>;
   setFavorite(appId: string, favorite: boolean): Promise<Library>;
   /** Removes the app from this PC (and from the inventory). */
   uninstall(appId: string): Promise<Library>;
@@ -207,6 +209,8 @@ export interface SystemService {
   copyToClipboard(text: string): Promise<void>;
   /** Start on Windows login. */
   setAutostart(enabled: boolean): Promise<void>;
+  /** Saves a redacted local diagnostic report (never sent over the network) and returns its path. */
+  saveDiagnosticReport(): Promise<string>;
 }
 
 export interface Services {

@@ -136,6 +136,7 @@ fn installed_phase(update: bool) -> DownloadPhase {
     DownloadPhase::Installed {
         version: "2.0".into(),
         update,
+        restart_required: false,
     }
 }
 
@@ -472,6 +473,7 @@ async fn a_failed_recording_becomes_failed() {
     assert_eq!(
         rec.phases("a").last(),
         Some(&DownloadPhase::Failed {
+            code: DownloadErrorCode::Unknown,
             message: "disk full".into()
         })
     );
@@ -503,6 +505,7 @@ async fn transfer_errors_fail_the_item_and_start_the_next() {
     assert_eq!(
         rec.phases("a").last(),
         Some(&DownloadPhase::Failed {
+            code: DownloadErrorCode::Http,
             message: "server answered HTTP 503".into()
         })
     );

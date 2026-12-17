@@ -13,6 +13,8 @@ export interface SystemActions {
   copyToClipboard(text: string): Promise<void>;
   /** Start on Windows login. */
   setAutostart(enabled: boolean): Promise<void>;
+  /** Saves a redacted local diagnostic report and returns its path. */
+  saveDiagnosticReport(): Promise<string>;
 }
 
 export function useSystemActions(): SystemActions {
@@ -24,6 +26,7 @@ export function useSystemActions(): SystemActions {
       openExternal: (url) => system.openExternal(url),
       copyToClipboard: (text) => system.copyToClipboard(text),
       setAutostart: (enabled) => system.setAutostart(enabled),
+      saveDiagnosticReport: () => system.saveDiagnosticReport(),
     }),
     [system],
   );

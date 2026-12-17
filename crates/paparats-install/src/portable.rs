@@ -20,11 +20,43 @@ pub struct PortableInstall {
     pub shortcut: Option<PathBuf>,
 }
 
+/// Windows sharing/lock violation codes indicating a file is currently open by a running app.
+const ERROR_SHARING_VIOLATION: i32 = 32;
+const ERROR_LOCK_VIOLATION: i32 = 33;
+
+/// Extra free-space headroom required alongside an extracted portable package (32 MiB).
+const PORTABLE_SPACE_HEADROOM: u64 = 32 * 1024 * 1024;
+
+fn classify_fs_error(e: io::Error) -> InstallError {
+    if matches!(
+        e.raw_os_error(),
+        Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION)
+    ) {
+        InstallError::AppRunning
+    } else {
+        InstallError::Io(e)
+    }
+}
+
+fn check_disk_space(target_dir: &Path, archive_bytes: u64) -> Result<(), InstallError> {
+    let required = archive_bytes
+        .saturating_mul(2)
+        .saturating_add(PORTABLE_SPACE_HEADROOM);
+    let available = sys::available_space(target_dir)?;
+    if available < required {
+        return Err(InstallError::DiskFull {
+            required,
+            available,
+        });
+    }
+    Ok(())
+}
+
 fn remove_dir_if_exists(dir: &Path) -> Result<(), InstallError> {
     match fs::remove_dir_all(dir) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.into()),
+        Err(e) => Err(classify_fs_error(e)),
     }
 }
 
@@ -38,6 +70,9 @@ fn staging_dir(app_dir: &Path, version: &str) -> PathBuf {
 
 /// Verifies `package` against `sha256`, extracts it and creates the shortcut. `launch` names the
 /// main program inside the archive (a relative path); without it the program is found by name.
+/// `existing_shortcut` is this app's previous Start-menu shortcut (reused on update; any other
+/// existing `.lnk` with the same name is preserved by suffixing the app id).
+#[allow(clippy::too_many_arguments)]
 pub fn install(
     config: &InstallerConfig,
     app_id: &str,
@@ -45,14 +80,17 @@ pub fn install(
     package: &Path,
     sha256: Option<&str>,
     launch: Option<&str>,
+    existing_shortcut: Option<&Path>,
     cancel: &AtomicBool,
 ) -> Result<PortableInstall, InstallError> {
     check_component(app_id, "app id")?;
     check_component(version, "version")?;
     let file = verify::open_verified(package, sha256)?;
+    let archive_bytes = file.metadata().map(|m| m.len()).unwrap_or(0);
 
     let app_dir = config.apps_dir.join(app_id);
     fs::create_dir_all(&app_dir)?;
+    check_disk_space(&app_dir, archive_bytes)?;
     let staging = staging_dir(&app_dir, version);
     fs::create_dir(&staging)?;
     let extracted = archive::extract(&file, &staging, config.archive_limits, cancel);
@@ -63,7 +101,8 @@ pub fn install(
     }
 
     let dest = app_dir.join(version);
-    let placed = remove_dir_if_exists(&dest).and_then(|()| Ok(fs::rename(&staging, &dest)?));
+    let placed = remove_dir_if_exists(&dest)
+        .and_then(|()| fs::rename(&staging, &dest).map_err(classify_fs_error));
     if let Err(e) = placed {
         let _ = fs::remove_dir_all(&staging);
         return Err(e);
@@ -79,7 +118,7 @@ pub fn install(
     };
     let shortcut = match main {
         Some(exe) => {
-            let link = shortcut_path(config, &exe)?;
+            let link = shortcut_path(config, app_id, &exe, existing_shortcut)?;
             let dir = exe.parent().unwrap_or(&dest);
             let created = fs::create_dir_all(&config.shortcuts_dir)
                 .map_err(InstallError::from)
@@ -128,6 +167,7 @@ pub fn install_exe(
     version: &str,
     file: &mut File,
     launch: Option<&str>,
+    existing_shortcut: Option<&Path>,
 ) -> Result<PortableInstall, InstallError> {
     check_component(app_id, "app id")?;
     check_component(version, "version")?;
@@ -145,8 +185,10 @@ pub fn install_exe(
         ));
     }
 
+    let exe_bytes = file.metadata().map(|m| m.len()).unwrap_or(0);
     let app_dir = config.apps_dir.join(app_id);
     fs::create_dir_all(&app_dir)?;
+    check_disk_space(&app_dir, exe_bytes)?;
     let staging = staging_dir(&app_dir, version);
     fs::create_dir(&staging)?;
     let copied = file
@@ -163,13 +205,14 @@ pub fn install_exe(
     }
 
     let dest = app_dir.join(version);
-    let placed = remove_dir_if_exists(&dest).and_then(|()| Ok(fs::rename(&staging, &dest)?));
+    let placed = remove_dir_if_exists(&dest)
+        .and_then(|()| fs::rename(&staging, &dest).map_err(classify_fs_error));
     if let Err(e) = placed {
         let _ = fs::remove_dir_all(&staging);
         return Err(e);
     }
     let exe = dest.join(&name);
-    let link = shortcut_path(config, &exe)?;
+    let link = shortcut_path(config, app_id, &exe, existing_shortcut)?;
     let created = fs::create_dir_all(&config.shortcuts_dir)
         .map_err(InstallError::from)
         .and_then(|()| sys::create_shortcut(&link, &exe, &dest));
@@ -184,14 +227,25 @@ pub fn install_exe(
 }
 
 /// `<shortcuts>\<program name>.lnk` (the program's file name without `.exe`, as the Start menu
-/// shows it).
-fn shortcut_path(config: &InstallerConfig, exe: &Path) -> Result<PathBuf, InstallError> {
+/// shows it). If another app already owns that shortcut name, disambiguates as
+/// `<program name> (<app_id>).lnk` so two portable apps never overwrite each other's shortcut.
+fn shortcut_path(
+    config: &InstallerConfig,
+    app_id: &str,
+    exe: &Path,
+    existing_shortcut: Option<&Path>,
+) -> Result<PathBuf, InstallError> {
     let name = exe
         .file_stem()
         .and_then(|s| s.to_str())
         .filter(|s| archive::is_plain_component(s))
         .ok_or_else(|| InstallError::invalid("the program name cannot name a shortcut"))?;
-    Ok(config.shortcuts_dir.join(format!("{name}.lnk")))
+    let primary = config.shortcuts_dir.join(format!("{name}.lnk"));
+    if !primary.exists() || existing_shortcut.is_some_and(|prev| prev == primary) {
+        Ok(primary)
+    } else {
+        Ok(config.shortcuts_dir.join(format!("{name} ({app_id}).lnk")))
+    }
 }
 
 /// Removes a portable install: the shortcut, the version folder and — when empty — the app's
@@ -274,6 +328,7 @@ mod tests {
             &zip,
             Some(&sha),
             None,
+            None,
             &AtomicBool::new(false),
         )
         .unwrap();
@@ -285,6 +340,24 @@ mod tests {
         let bytes = fs::read(&link).unwrap();
         // A shell link: header size 0x4C and CLSID_ShellLink.
         assert_eq!(&bytes[..4], &[0x4C, 0, 0, 0]);
+        // A second portable app whose program has the same name gets a distinct shortcut.
+        let second = install(
+            &config,
+            "tool-alt",
+            "1.0",
+            &zip,
+            Some(&sha),
+            None,
+            None,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(
+            second.shortcut.as_deref(),
+            Some(config.shortcuts_dir.join("Tool (tool-alt).lnk").as_path())
+        );
+        remove(&config, "tool-alt", &second.dir, second.shortcut.as_deref()).unwrap();
+        assert!(link.exists(), "first app's shortcut untouched");
         // No staging leftovers.
         let names: Vec<_> = fs::read_dir(config.apps_dir.join("tool"))
             .unwrap()
@@ -324,6 +397,7 @@ mod tests {
             &zip,
             Some(&sha),
             None,
+            None,
             &AtomicBool::new(false),
         )
         .unwrap_err();
@@ -341,6 +415,7 @@ mod tests {
             &zip,
             Some(&"0".repeat(64)),
             None,
+            None,
             &AtomicBool::new(false),
         )
         .unwrap_err();
@@ -353,6 +428,7 @@ mod tests {
             "1.0",
             &zip,
             Some(&sha),
+            None,
             None,
             &AtomicBool::new(true),
         )
@@ -371,6 +447,7 @@ mod tests {
                     version,
                     &zip,
                     Some(&sha),
+                    None,
                     None,
                     &AtomicBool::new(false)
                 ),

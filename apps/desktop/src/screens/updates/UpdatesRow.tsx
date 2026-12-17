@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useNav } from "@/app/navigation";
 import { UpdateRow } from "@/components/AppListItem";
 import { isBusy, manifestOf } from "@/domain/apps";
@@ -18,6 +19,7 @@ const NO_NOTES: readonly string[] = [];
  * app's action, the 3px progress bar and the expandable "What's new".
  */
 export function UpdatesRow({ app }: { app: App }) {
+  const { t } = useTranslation();
   const format = useFormat();
   const locale = useLocale();
   const { go } = useNav();
@@ -26,6 +28,7 @@ export function UpdatesRow({ app }: { app: App }) {
   const { installedVersion } = useInstallState(app.id);
   const catalog = useCatalog().data;
   const justUpdated = useDownloadsStore((s) => s.justUpdated[app.id] === true);
+  const error = useDownloadsStore((s) => s.errors[app.id]);
   const expanded = useUpdatesStore((s) => s.expanded[app.id] === true);
   const toggleExpanded = useUpdatesStore((s) => s.toggleExpanded);
 
@@ -38,6 +41,8 @@ export function UpdatesRow({ app }: { app: App }) {
   let versionLine: string;
   if (status) {
     versionLine = status.text;
+  } else if (error) {
+    versionLine = t(`common.downloadErrors.${error.code}`, { app: app.name });
   } else if (done) {
     versionLine = app.version;
   } else {

@@ -7,6 +7,8 @@ export const settings: LocaleCatalog<typeof En> = {
   change: "Змяніць…",
   build: "Зборка",
   historyCleared: "Гісторыя пошуку ачышчана",
+  diagnosticSaved: "Дыягнастычная справаздача захавана лакальна",
+  diagnosticFailed: "Не атрымалася захаваць справаздачу",
   signedOut: "Вы выйшлі з уліковага запісу",
   notSignedIn: "Уваход не выкананы",
   signIn: "Увайсці",
@@ -74,6 +76,11 @@ export const settings: LocaleCatalog<typeof En> = {
     crash: {
       title: "Адпраўляць звесткі пра збоі",
       hint: "Выключана па змаўчанні. Без назваў файлаў.",
+    },
+    diagnosticReport: {
+      title: "Дыягнастычная справаздача",
+      hint: "Захаваць лакальны журнал без асабістых шляхоў, каб далучыць да звароту. Нічога не адпраўляецца аўтаматычна.",
+      action: "Захаваць",
     },
     history: {
       title: "Гісторыя пошуку",

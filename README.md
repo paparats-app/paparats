@@ -8,10 +8,10 @@ pick up.
 
 This repository holds the Windows desktop client. It is a Tauri 2 app with a Rust core and a
 React 19 / TypeScript UI in WebView2, built from the design handoff in
-`design_handoff_paparats_store/`. Milestones M0–M9 are complete (`docs/progress.md`). The client
-covers 13 screens, the shell, first launch and every dialog, in dark and light themes and in
-English, Belarusian and Russian. It runs on a simulated world by default, and real
-implementations sit behind an environment variable.
+`design_handoff_paparats_store/`. The client covers 13 screens, the shell, first launch and every
+dialog, in dark and light themes and in English, Belarusian and Russian. By default it runs in real
+mode against the signed GitHub Pages catalog (`paparats-app/catalog`), this PC's installed apps and
+real installers; start with `--demo` or `PAPARATS_DEMO=1` for the simulated demo world.
 
 - [Quick start](#quick-start) · [Using the app](#using-the-app)
 - [Requirements](#requirements) · [Setup](#setup) · [Scripts](#scripts)
@@ -535,9 +535,10 @@ Without secrets CI builds an unsigned installer and passes.
 
 ## Updater keys
 
-The app checks `https://updates.paparats.app/latest.json` through tauri-plugin-updater. Settings ›
-About and tray › Check for updates use it, and an unreachable endpoint reads as "up to date".
-Nothing downloads or installs an update yet. Updates are verified with a minisign key pair:
+The app checks `https://github.com/paparats-app/paparats/releases/latest/download/latest.json`
+through tauri-plugin-updater. Settings › About and tray › Check for updates use it; when a newer
+version is found, the button downloads, verifies and installs it. Updates are verified with a
+minisign key pair:
 
 ```powershell
 pnpm tauri signer generate -w "$HOME\.tauri\paparats-updater.key"   # asks for a password

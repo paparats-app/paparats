@@ -5,15 +5,16 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use paparats_core::{
-    AppId, DownloadItem, DownloadKind, DownloadPhase, DownloadProgress, DownloadRequest,
-    DownloadSnapshot, DownloadState, DownloadStateChange, InstalledApp, IsoDate,
+    AppId, DownloadErrorCode, DownloadItem, DownloadKind, DownloadPhase, DownloadProgress,
+    DownloadRequest, DownloadSnapshot, DownloadState, DownloadStateChange, InstalledApp, IsoDate,
 };
 use paparats_install::{
-    Gate, GateController, GateState, InstallError, InstallRequest, InstallTarget, Installer, gate,
+    Gate, GateController, GateState, InstallError, InstallOutcome, InstallRequest, InstallTarget,
+    Installer, gate,
 };
 use tokio::runtime::Handle;
 
-use crate::{DownloadError, Job, Transfer, TransferOutput, TransferProgress};
+use crate::{DownloadError, Job, Transfer, TransferOutput, TransferProgress, install_error_code};
 
 /// Today's date, stamped on finished installs.
 pub type Clock = Arc<dyn Fn() -> IsoDate + Send + Sync>;
@@ -442,8 +443,9 @@ impl Inner {
             Ok(output) => output,
             Err(DownloadError::Cancelled) => return,
             Err(e) => {
-                tracing::warn!(app = %app_id, error = %e, "download failed");
-                return self.fail(run, e.to_string());
+                let code = e.code();
+                tracing::warn!(app = %app_id, ?code, error = %e, "download failed");
+                return self.fail(run, code, e.to_string());
             }
         };
         if !self.begin_install(run) {
@@ -462,11 +464,12 @@ impl Inner {
             self.discard(&output).await;
         }
         match result {
-            Ok(app) => self.finish(run, &job.request, &app),
+            Ok(outcome) => self.finish(run, &job.request, &outcome),
             Err(InstallError::Cancelled) => {}
             Err(e) => {
-                tracing::warn!(app = %app_id, error = %e, "install failed");
-                self.fail(run, e.to_string());
+                let code = install_error_code(&e);
+                tracing::warn!(app = %app_id, ?code, error = %e, "install failed");
+                self.fail(run, code, e.to_string());
             }
         }
     }
@@ -479,31 +482,35 @@ impl Inner {
         }
     }
 
-    fn finish(self: &Arc<Self>, run: u64, request: &DownloadRequest, app: &InstalledApp) {
+    fn finish(self: &Arc<Self>, run: u64, request: &DownloadRequest, outcome: &InstallOutcome) {
         if self.lock().take_running(run).is_none() {
             return; // cancelled while installing
         }
-        let outcome = match self.observer.installed(request, app) {
+        let phase_out = match self.observer.installed(request, &outcome.app) {
             Ok(()) => DownloadPhase::Installed {
-                version: app.version.clone(),
+                version: outcome.app.version.clone(),
                 update: request.kind == DownloadKind::Update,
+                restart_required: outcome.restart_required,
             },
             Err(message) => {
                 tracing::warn!(app = %request.app_id, "recording the install failed");
-                DownloadPhase::Failed { message }
+                DownloadPhase::Failed {
+                    code: DownloadErrorCode::Unknown,
+                    message,
+                }
             }
         };
-        self.dispatch(vec![phase(&request.app_id, outcome)]);
+        self.dispatch(vec![phase(&request.app_id, phase_out)]);
         self.mutate(|s, events| s.pump(events));
     }
 
-    fn fail(self: &Arc<Self>, run: u64, message: String) {
+    fn fail(self: &Arc<Self>, run: u64, code: DownloadErrorCode, message: String) {
         let Some(entry) = self.lock().take_running(run) else {
             return;
         };
         self.dispatch(vec![phase(
             entry.app_id(),
-            DownloadPhase::Failed { message },
+            DownloadPhase::Failed { code, message },
         )]);
         self.mutate(|s, events| s.pump(events));
     }

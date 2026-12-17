@@ -20,8 +20,8 @@ use crate::policy::{self, PackageTrust, TrustSource};
 use crate::process::{self, Run};
 use crate::receipt::{Receipt, Receipts};
 use crate::{
-    BoxFuture, Gate, InstallError, InstallRequest, Installer, InstallerConfig, SimulatedInstaller,
-    authenticode, msix, portable, sys, verify,
+    BoxFuture, Gate, InstallError, InstallOutcome, InstallRequest, Installer, InstallerConfig,
+    SimulatedInstaller, authenticode, msix, portable, sys, verify,
 };
 
 /// MSI, EXE silent, MSIX, portable ZIP and portable EXE behind the [`Installer`] trait.
@@ -168,7 +168,7 @@ impl StrategyInstaller {
         &self,
         request: InstallRequest<'_>,
         gate: &mut Gate,
-    ) -> Result<InstalledApp, InstallError> {
+    ) -> Result<InstallOutcome, InstallError> {
         let path = request.file.ok_or(InstallError::MissingFile)?.to_path_buf();
         let package = request.package.clone();
         let trust = self.trust.trust(request.package);
@@ -201,6 +201,7 @@ impl StrategyInstaller {
         drop(file);
         let outcome = exit::msi(code?);
         log_outcome(&request.package.app_id, "msi", outcome);
+        let restart_required = outcome == ExitOutcome::SuccessRebootRequired;
         outcome.into_result()?;
         self.receipts.save(
             &request.package.app_id,
@@ -210,7 +211,10 @@ impl StrategyInstaller {
                 machine_wide: scope == MsiScope::MachineWide,
             },
         )?;
-        Ok(Self::installed(&request))
+        Ok(InstallOutcome {
+            app: Self::installed(&request),
+            restart_required,
+        })
     }
 
     async fn install_exe(
@@ -218,7 +222,7 @@ impl StrategyInstaller {
         request: InstallRequest<'_>,
         manifest_args: &[String],
         gate: &mut Gate,
-    ) -> Result<InstalledApp, InstallError> {
+    ) -> Result<InstallOutcome, InstallError> {
         let path = request.file.ok_or(InstallError::MissingFile)?.to_path_buf();
         let is_exe = path
             .extension()
@@ -250,6 +254,7 @@ impl StrategyInstaller {
         drop(file);
         let outcome = exit::exe(code?);
         log_outcome(&request.package.app_id, "exeSilent", outcome);
+        let restart_required = outcome == ExitOutcome::SuccessRebootRequired;
         outcome.into_result()?;
         self.receipts.save(
             &request.package.app_id,
@@ -257,14 +262,17 @@ impl StrategyInstaller {
                 version: request.package.version.clone(),
             },
         )?;
-        Ok(Self::installed(&request))
+        Ok(InstallOutcome {
+            app: Self::installed(&request),
+            restart_required,
+        })
     }
 
     async fn install_msix(
         &self,
         request: InstallRequest<'_>,
         gate: &mut Gate,
-    ) -> Result<InstalledApp, InstallError> {
+    ) -> Result<InstallOutcome, InstallError> {
         let path = request.file.ok_or(InstallError::MissingFile)?.to_path_buf();
         let sha256 = request.package.sha256.clone();
         let _turn = self.exclusive.lock().await;
@@ -291,18 +299,24 @@ impl StrategyInstaller {
             },
         )?;
         tracing::info!(app = %request.package.app_id, strategy = "msix", "installed");
-        Ok(Self::installed(&request))
+        Ok(InstallOutcome::ok(Self::installed(&request)))
     }
 
     async fn install_portable(
         &self,
         request: InstallRequest<'_>,
         gate: &mut Gate,
-    ) -> Result<InstalledApp, InstallError> {
+    ) -> Result<InstallOutcome, InstallError> {
         let path = request.file.ok_or(InstallError::MissingFile)?.to_path_buf();
         ensure_open(gate)?;
         let app_id = request.package.app_id.clone();
         let previous = self.receipts.load(&app_id)?;
+        let prev_shortcut = match &previous {
+            Some(Receipt::PortableZip { shortcut, .. } | Receipt::PortableExe { shortcut, .. }) => {
+                shortcut.clone()
+            }
+            _ => None,
+        };
         let config = Arc::clone(&self.config);
         let (id, version, sha256, launch) = (
             app_id.clone(),
@@ -318,6 +332,7 @@ impl StrategyInstaller {
                 &path,
                 sha256.as_deref(),
                 launch.as_deref(),
+                prev_shortcut.as_deref(),
                 cancel,
             )
         })
@@ -349,18 +364,24 @@ impl StrategyInstaller {
             }
         }
         tracing::info!(app = %app_id, strategy = "portableZip", "installed");
-        Ok(Self::installed(&request))
+        Ok(InstallOutcome::ok(Self::installed(&request)))
     }
 
     async fn install_portable_exe(
         &self,
         request: InstallRequest<'_>,
         gate: &mut Gate,
-    ) -> Result<InstalledApp, InstallError> {
+    ) -> Result<InstallOutcome, InstallError> {
         let path = request.file.ok_or(InstallError::MissingFile)?.to_path_buf();
         ensure_open(gate)?;
         let app_id = request.package.app_id.clone();
         let previous = self.receipts.load(&app_id)?;
+        let prev_shortcut = match &previous {
+            Some(Receipt::PortableZip { shortcut, .. } | Receipt::PortableExe { shortcut, .. }) => {
+                shortcut.clone()
+            }
+            _ => None,
+        };
         let package = request.package.clone();
         let trust = self.trust.trust(request.package);
         let config = Arc::clone(&self.config);
@@ -373,6 +394,7 @@ impl StrategyInstaller {
                 &package.version,
                 &mut file,
                 package.launch.as_deref(),
+                prev_shortcut.as_deref(),
             )
         })
         .await?;
@@ -401,7 +423,7 @@ impl StrategyInstaller {
             }
         }
         tracing::info!(app = %app_id, strategy = "portableExe", "installed");
-        Ok(Self::installed(&request))
+        Ok(InstallOutcome::ok(Self::installed(&request)))
     }
 
     async fn uninstall_receipt(&self, app_id: &str, receipt: Receipt) -> Result<(), InstallError> {
@@ -455,7 +477,7 @@ impl Installer for StrategyInstaller {
         &'a self,
         request: InstallRequest<'a>,
         gate: &'a mut Gate,
-    ) -> BoxFuture<'a, Result<InstalledApp, InstallError>> {
+    ) -> BoxFuture<'a, Result<InstallOutcome, InstallError>> {
         Box::pin(async move {
             match &request.package.strategy {
                 InstallStrategy::Simulated => self.simulated.install(request, gate).await,

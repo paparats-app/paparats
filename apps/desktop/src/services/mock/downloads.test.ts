@@ -125,7 +125,10 @@ describe("mock downloads", () => {
     );
     expect(installed).toEqual({
       type: "state",
-      payload: { appId: "files", phase: { kind: "installed", version: "9.9.9", update: false } },
+      payload: {
+        appId: "files",
+        phase: { kind: "installed", version: "9.9.9", update: false, restartRequired: false },
+      },
     });
     expect(services.world.library.installed.at(-1)).toEqual({
       appId: "files",

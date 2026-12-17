@@ -137,6 +137,7 @@ export function createTauriSystemService(): SystemService {
     },
     copyToClipboard: browserCopyToClipboard,
     setAutostart,
+    saveDiagnosticReport: () => unwrap(commands.systemSaveDiagnosticReport()),
   };
 }
 

@@ -161,7 +161,8 @@ mod tests {
             && c.phase
                 == DownloadPhase::Installed {
                     version: "1.8.10".into(),
-                    update: true
+                    update: true,
+                    restart_required: false,
                 }));
         assert_eq!(rec.progress.lock().unwrap().len(), 20);
     }
@@ -327,7 +328,8 @@ mod tests {
             phases(&rec, "files").last(),
             Some(&DownloadPhase::Installed {
                 version: "9.9.9".into(),
-                update: false
+                update: false,
+                restart_required: false,
             })
         );
         let lib = s.get_library().await.unwrap();

@@ -4,16 +4,34 @@
 import { create } from "zustand";
 import { getServices } from "@/services";
 import type { DownloadEvent, DownloadService } from "@/services";
-import type { AppId, DownloadItem, DownloadRequest, DownloadSnapshot } from "@/services/types";
+import type {
+  AppId,
+  DownloadErrorCode,
+  DownloadItem,
+  DownloadKind,
+  DownloadRequest,
+  DownloadSnapshot,
+} from "@/services/types";
 
 /** "Update all": the apps it started, until the last of them lands. */
 export interface DownloadBatch {
   ids: AppId[];
 }
 
+/** Last failure of a download/install for an app, kept until retried or cleared. */
+export interface DownloadFailure {
+  code: DownloadErrorCode;
+  message: string;
+  kind: DownloadKind;
+  version: string;
+  sizeMb: number;
+}
+
 export interface DownloadEventOutcome {
   /** The event recorded an app as installed (the library query is stale). */
-  installed: { appId: AppId; version: string; update: boolean } | null;
+  installed: { appId: AppId; version: string; update: boolean; restartRequired: boolean } | null;
+  /** The event reported a download or install failure. */
+  failed: { appId: AppId; code: DownloadErrorCode; message: string } | null;
   /** This event landed the batch's last item (the batch has been cleared). */
   batchFinished: boolean;
   /** The event names an item the store does not know: resync with `refresh()`. */
@@ -27,6 +45,8 @@ export interface DownloadsState {
   batch: DownloadBatch | null;
   /** Updates installed while the Updates screen was open ("Updated just now"). */
   justUpdated: Record<AppId, true>;
+  /** Failures kept per app so the UI can explain what happened and offer Retry. */
+  errors: Record<AppId, DownloadFailure>;
 
   /** Replaces the queue with the service's snapshot. */
   applySnapshot(snapshot: DownloadSnapshot): void;
@@ -47,9 +67,16 @@ export interface DownloadsState {
   cancelAll(): Promise<void>;
   /** Clears one "Updated just now" marker, or all of them (leaving the Updates screen). */
   clearJustUpdated(appId?: AppId): void;
+  /** Clears one stored error, or all of them. */
+  clearError(appId?: AppId): void;
 }
 
-const NOTHING: DownloadEventOutcome = { installed: null, batchFinished: false, unknown: false };
+const NOTHING: DownloadEventOutcome = {
+  installed: null,
+  failed: null,
+  batchFinished: false,
+  unknown: false,
+};
 
 function without<T>(record: Record<AppId, T>, appId: AppId): Record<AppId, T> {
   const { [appId]: _removed, ...rest } = record;
@@ -73,6 +100,7 @@ export const useDownloadsStore = create<DownloadsState>()((set, get) => {
     order: [],
     batch: null,
     justUpdated: {},
+    errors: {},
 
     applySnapshot(snapshot) {
       const items = Object.fromEntries(snapshot.items.map((i) => [i.appId, i]));
@@ -85,7 +113,7 @@ export const useDownloadsStore = create<DownloadsState>()((set, get) => {
     },
 
     applyEvent(event) {
-      const { items, order, batch, justUpdated } = get();
+      const { items, order, batch, justUpdated, errors } = get();
       if (event.type === "progress") {
         const { appId, progress, sizeMb } = event.payload;
         const item = items[appId];
@@ -109,20 +137,49 @@ export const useDownloadsStore = create<DownloadsState>()((set, get) => {
         case "installed":
         case "cancelled":
         case "failed": {
+          const existing = items[appId];
           const nextItems = without(items, appId);
           const landed = batch?.ids.includes(appId) === true;
           const batchDone = landed && batch !== null && batch.ids.every((id) => !nextItems[id]);
           const installed =
             phase.kind === "installed"
-              ? { appId, version: phase.version, update: phase.update }
+              ? {
+                  appId,
+                  version: phase.version,
+                  update: phase.update,
+                  restartRequired: phase.restartRequired ?? false,
+                }
               : null;
+          const failed =
+            phase.kind === "failed"
+              ? { appId, code: phase.code ?? "unknown", message: phase.message }
+              : null;
+          const nextErrors =
+            failed !== null
+              ? {
+                  ...errors,
+                  [appId]: {
+                    code: failed.code,
+                    message: failed.message,
+                    kind: existing?.kind ?? "install",
+                    version: existing?.version ?? "",
+                    sizeMb: existing?.sizeMb ?? 0,
+                  },
+                }
+              : without(errors, appId);
           set({
             items: nextItems,
             order: order.filter((id) => id !== appId),
             batch: batchDone ? null : batch,
             justUpdated: installed?.update ? { ...justUpdated, [appId]: true } : justUpdated,
+            errors: nextErrors,
           });
-          return { installed, batchFinished: batchDone && installed !== null, unknown: false };
+          return {
+            installed,
+            failed,
+            batchFinished: batchDone && installed !== null,
+            unknown: false,
+          };
         }
       }
     },
@@ -148,10 +205,15 @@ export const useDownloadsStore = create<DownloadsState>()((set, get) => {
         fresh.set(r.appId, { ...r, state: "queued", progress: 0 });
       }
       if (fresh.size > 0) {
-        set((s) => ({
-          items: { ...s.items, ...Object.fromEntries(fresh) },
-          order: [...s.order, ...fresh.keys()],
-        }));
+        set((s) => {
+          let nextErrors = s.errors;
+          for (const id of fresh.keys()) nextErrors = without(nextErrors, id);
+          return {
+            items: { ...s.items, ...Object.fromEntries(fresh) },
+            order: [...s.order, ...fresh.keys()],
+            errors: nextErrors,
+          };
+        });
       }
       try {
         await getServices().downloads.enqueue(requests);
@@ -190,6 +252,10 @@ export const useDownloadsStore = create<DownloadsState>()((set, get) => {
 
     clearJustUpdated(appId) {
       set((s) => ({ justUpdated: appId === undefined ? {} : without(s.justUpdated, appId) }));
+    },
+
+    clearError(appId) {
+      set((s) => ({ errors: appId === undefined ? {} : without(s.errors, appId) }));
     },
   };
 });

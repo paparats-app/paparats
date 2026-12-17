@@ -12,6 +12,7 @@ export const commands = {
   catalogGetPlatform: () =>
     typedError<PlatformInfo, AppError>(__TAURI_INVOKE("catalog_get_platform")),
   installGetLibrary: () => typedError<Library, AppError>(__TAURI_INVOKE("install_get_library")),
+  installRescan: () => typedError<Library, AppError>(__TAURI_INVOKE("install_rescan")),
   installSetFavorite: (appId: string, favorite: boolean) =>
     typedError<Library, AppError>(__TAURI_INVOKE("install_set_favorite", { appId, favorite })),
   installUninstall: (appId: string) =>
@@ -96,6 +97,8 @@ export const commands = {
     typedError<Account, AppError>(__TAURI_INVOKE("account_sign_in", { email, password })),
   accountSignOut: () => typedError<Account, AppError>(__TAURI_INVOKE("account_sign_out")),
   systemToday: () => typedError<string, AppError>(__TAURI_INVOKE("system_today")),
+  systemSaveDiagnosticReport: () =>
+    typedError<string, AppError>(__TAURI_INVOKE("system_save_diagnostic_report")),
   /**  The UI language, for the tray menu. Called at startup and on every change. */
   shellSetLocale: (locale: Locale) =>
     typedError<null, AppError>(__TAURI_INVOKE("shell_set_locale", { locale })),
@@ -399,6 +402,25 @@ export type Device = {
   current: boolean;
 };
 
+/**  Machine-readable reason why a download or installation failed (mapped to localised UI copy). */
+export type DownloadErrorCode =
+  | "network"
+  | "assetNotFound"
+  | "http"
+  | "hashMismatch"
+  | "unsigned"
+  | "badSignature"
+  | "signerMismatch"
+  | "elevationDeclined"
+  | "needsMachineWide"
+  | "installerCancelled"
+  | "busy"
+  | "timedOut"
+  | "diskFull"
+  | "appRunning"
+  | "exitCode"
+  | "unknown";
+
 export type DownloadItem = {
   appId: string;
   version: string;
@@ -419,11 +441,11 @@ export type DownloadPhase =
   | { kind: "paused" }
   | { kind: "installing" }
   /**  Terminal: the app is recorded in the inventory at `version`. */
-  | { kind: "installed"; version: string; update: boolean }
+  | { kind: "installed"; version: string; update: boolean; restartRequired?: boolean }
   /**  Terminal: removed from the queue by the user. */
   | { kind: "cancelled" }
   /**  Terminal: hash mismatch, network or installer error. */
-  | { kind: "failed"; message: string };
+  | { kind: "failed"; code?: DownloadErrorCode; message: string };
 
 /**  Payload of the `download://progress` event (≥ 10 Hz while downloading). */
 export type DownloadProgress = {

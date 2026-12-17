@@ -43,7 +43,10 @@ const SECTIONS: Record<SettingsRowSectionId, { label: string; rows: string[] }> 
     label: "Notifications",
     rows: ["Updates installed", "New apps in the catalog", "Play a sound"],
   },
-  privacy: { label: "Privacy", rows: ["Telemetry", "Send crash reports", "Search history"] },
+  privacy: {
+    label: "Privacy",
+    rows: ["Telemetry", "Diagnostic report", "Send crash reports", "Search history"],
+  },
   account: {
     label: "Account",
     rows: ["Profile", "Subscription", "Signed in as serj.kaje@example.com"],

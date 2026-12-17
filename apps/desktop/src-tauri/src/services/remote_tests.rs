@@ -276,7 +276,7 @@ async fn the_remote_catalog_runs_the_app() {
             .unwrap()
             .iter()
             .find_map(|c| match &c.phase {
-                DownloadPhase::Failed { message } => Some(message.clone()),
+                DownloadPhase::Failed { message, .. } => Some(message.clone()),
                 _ => None,
             })
     };

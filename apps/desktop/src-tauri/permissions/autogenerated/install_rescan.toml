@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-install-rescan"
+description = "Enables the install_rescan command without any pre-configured scope."
+commands.allow = ["install_rescan"]
+
+[[permission]]
+identifier = "deny-install-rescan"
+description = "Denies the install_rescan command without any pre-configured scope."
+commands.deny = ["install_rescan"]

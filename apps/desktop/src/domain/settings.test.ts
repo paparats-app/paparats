@@ -35,7 +35,7 @@ describe("settings schema", () => {
       downloads: ["location", "parallel", "keep"],
       apps: ["perUser", "shortcuts", "openAfter"],
       notifications: ["nUpdates", "nNew", "nSound"],
-      privacy: ["telemetryNote", "crash", "history"],
+      privacy: ["telemetryNote", "diagnosticReport", "crash", "history"],
       account: ["profileLink", "subLink", "signOut"],
       advanced: [
         "dev",

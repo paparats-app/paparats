@@ -61,6 +61,12 @@ pub async fn install_get_library(state: St<'_>) -> AppResult<Library> {
 
 #[tauri::command]
 #[specta::specta]
+pub async fn install_rescan(state: St<'_>) -> AppResult<Library> {
+    state.rescan_library().await
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn install_set_favorite(
     state: St<'_>,
     app_id: String,
@@ -348,6 +354,12 @@ pub async fn account_sign_out(state: St<'_>) -> AppResult<Account> {
 #[specta::specta]
 pub async fn system_today(state: St<'_>) -> AppResult<IsoDate> {
     Ok(state.system_today())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn system_save_diagnostic_report(state: St<'_>) -> AppResult<String> {
+    state.save_diagnostic_report().await
 }
 
 // Settings › About › Check for updates runs in the UI through tauri-plugin-updater's `check()`

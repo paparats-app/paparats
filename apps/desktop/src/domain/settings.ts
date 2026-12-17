@@ -68,7 +68,12 @@ export type SettingsRowType =
   "theme" | "language" | "toggle" | "select" | "path" | "action" | "link" | "note";
 
 export type SettingsAction =
-  "clearHistory" | "signOut" | "configureProxy" | "changeLocation" | "replayFirstLaunch";
+  | "clearHistory"
+  | "saveDiagnosticReport"
+  | "signOut"
+  | "configureProxy"
+  | "changeLocation"
+  | "replayFirstLaunch";
 
 /** Screens a link row opens; `dev` is the component gallery (developer mode only). */
 export type SettingsLink = "profile" | "subscription" | "dev";
@@ -123,6 +128,7 @@ export const SETTINGS_ROWS: Readonly<Record<SettingsRowSectionId, readonly Setti
   ],
   privacy: [
     { id: "telemetryNote", type: "note" },
+    { id: "diagnosticReport", type: "action", action: "saveDiagnosticReport" },
     { id: "crash", type: "toggle", setting: "crash", stub: true },
     { id: "history", type: "action", action: "clearHistory" },
   ],

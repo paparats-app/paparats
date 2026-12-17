@@ -171,7 +171,7 @@ impl Installer for CheckingInstaller {
         &'a self,
         request: InstallRequest<'a>,
         _gate: &'a mut Gate,
-    ) -> BoxFuture<'a, Result<InstalledApp, InstallError>> {
+    ) -> BoxFuture<'a, Result<paparats_install::InstallOutcome, InstallError>> {
         Box::pin(async move {
             let file = request.file.ok_or(InstallError::MissingFile)?;
             let bytes = tokio::fs::read(file)
@@ -181,11 +181,11 @@ impl Installer for CheckingInstaller {
                 return Err(InstallError::Failed("hash".into()));
             }
             self.seen.lock().unwrap().push(file.to_path_buf());
-            Ok(InstalledApp {
+            Ok(paparats_install::InstallOutcome::ok(InstalledApp {
                 app_id: request.package.app_id.clone(),
                 version: request.package.version.clone(),
                 last_used: request.date.to_owned(),
-            })
+            }))
         })
     }
 
@@ -346,7 +346,8 @@ async fn downloads_verifies_installs_and_cleans_up() {
         phase,
         DownloadPhase::Installed {
             version: "1.9.15".into(),
-            update: true
+            update: true,
+            restart_required: false,
         }
     );
     let seen = h.installer.seen.lock().unwrap().clone();
@@ -444,7 +445,10 @@ async fn hash_mismatch_fails_and_removes_the_file() {
         .wait_phase("failed", |p| is_installed(p) || is_failed(p))
         .await;
     match phase {
-        DownloadPhase::Failed { message } => assert!(message.contains("SHA-256"), "{message}"),
+        DownloadPhase::Failed { code, message } => {
+            assert_eq!(code, paparats_core::DownloadErrorCode::HashMismatch);
+            assert!(message.contains("SHA-256"), "{message}");
+        }
         other => panic!("expected failed, got {other:?}"),
     }
     assert!(
@@ -466,7 +470,9 @@ async fn hosts_outside_the_allowlist_are_never_contacted() {
         .wait_phase("failed", |p| is_installed(p) || is_failed(p))
         .await;
     match phase {
-        DownloadPhase::Failed { message } => assert!(message.contains("allowlist"), "{message}"),
+        DownloadPhase::Failed { message, .. } => {
+            assert!(message.contains("allowlist"), "{message}")
+        }
         other => panic!("expected failed, got {other:?}"),
     }
     assert!(server.ranges().is_empty());
@@ -484,6 +490,7 @@ async fn server_errors_fail_the_item() {
     assert_eq!(
         phase,
         DownloadPhase::Failed {
+            code: paparats_core::DownloadErrorCode::AssetNotFound,
             message: "server answered HTTP 404".into()
         }
     );

@@ -6,6 +6,7 @@ export function createMockInstallService(world: MockWorld, ctx: MockContext): In
   const library = world.library;
   return {
     getLibrary: () => ctx.respond(() => library),
+    rescan: () => ctx.respond(() => library),
 
     setFavorite: (appId, favorite) =>
       ctx.respond(() => {

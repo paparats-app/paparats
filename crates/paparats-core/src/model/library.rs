@@ -100,6 +100,29 @@ pub struct DownloadProgress {
     pub size_mb: f64,
 }
 
+/// Machine-readable reason why a download or installation failed (mapped to localised UI copy).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DownloadErrorCode {
+    Network,
+    AssetNotFound,
+    Http,
+    HashMismatch,
+    Unsigned,
+    BadSignature,
+    SignerMismatch,
+    ElevationDeclined,
+    NeedsMachineWide,
+    InstallerCancelled,
+    Busy,
+    TimedOut,
+    DiskFull,
+    AppRunning,
+    ExitCode,
+    #[default]
+    Unknown,
+}
+
 /// Payload of the `download://state` event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(
@@ -116,11 +139,15 @@ pub enum DownloadPhase {
     Installed {
         version: String,
         update: bool,
+        #[serde(default)]
+        restart_required: bool,
     },
     /// Terminal: removed from the queue by the user.
     Cancelled,
     /// Terminal: hash mismatch, network or installer error.
     Failed {
+        #[serde(default)]
+        code: DownloadErrorCode,
         message: String,
     },
 }

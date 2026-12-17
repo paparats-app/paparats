@@ -33,7 +33,7 @@ use tauri_plugin_opener::OpenerExt;
 use tauri_specta::{Builder, Event, collect_commands, collect_events};
 
 use crate::flags::{CatalogEnv, RealFlags};
-use crate::services::{Browser, RealPaths, Strategies};
+use crate::services::{Browser, DiagnosticPaths, RealPaths, Strategies};
 use crate::shell::{Shell, ShellStart, StoredSettings};
 use crate::tray::{Tray, TrayLabels};
 use crate::window::{MAIN_WINDOW, MainWindow, TauriShellHost};
@@ -69,6 +69,7 @@ pub fn specta_builder<R: tauri::Runtime>() -> Builder<R> {
             commands::catalog_get_platform,
             // install (library)
             commands::install_get_library,
+            commands::install_rescan,
             commands::install_set_favorite,
             commands::install_uninstall,
             commands::install_open,
@@ -114,6 +115,7 @@ pub fn specta_builder<R: tauri::Runtime>() -> Builder<R> {
             commands::account_sign_out,
             // system
             commands::system_today,
+            commands::system_save_diagnostic_report,
             // native shell
             commands::shell_set_locale,
             commands::shell_set_minimize_to_tray,
@@ -145,6 +147,7 @@ pub fn specta_builder<R: tauri::Runtime>() -> Builder<R> {
         .typ::<core::DownloadSnapshot>()
         .typ::<core::DownloadProgress>()
         .typ::<core::DownloadStateChange>()
+        .typ::<core::DownloadErrorCode>()
         .typ::<core::Settings>()
         .typ::<core::SelfUpdateCheck>()
         .typ::<core::Locale>()
@@ -177,20 +180,19 @@ impl Browser for SystemBrowser {
 /// sign-in) and the download engine. Runs once in `setup`, after the event registry is mounted
 /// (the engine emits typed events). Returns the real strategies actually running.
 fn init_state(app: &mut tauri::App) -> Result<RealFlags, Box<dyn std::error::Error>> {
-    match app
-        .path()
-        .app_log_dir()
-        .map_err(|e| e.to_string())
-        .and_then(|dir| logging::init(&dir))
-    {
-        Ok(guard) => {
-            app.manage(guard);
+    let log_dir = app.path().app_log_dir().ok();
+    if let Some(dir) = &log_dir {
+        match logging::init(dir) {
+            Ok(guard) => {
+                app.manage(guard);
+            }
+            Err(e) => eprintln!("Paparats: file logging is disabled: {e}"),
         }
-        Err(e) => eprintln!("Paparats: file logging is disabled: {e}"),
     }
     // Read here and nowhere else, once logging runs (unknown names are logged).
     let args: Vec<String> = std::env::args().collect();
     let flags = RealFlags::from_env(&args);
+    let stored = StoredSettings::read(&app.path().app_data_dir()?.join(SETTINGS_FILE));
     // The demo world keeps its own database (0.0.1 wrote the demo data to it), so switching
     // between the two never mixes made-up apps into the real library.
     let db_file = if flags.is_simulated() {
@@ -199,16 +201,24 @@ fn init_state(app: &mut tauri::App) -> Result<RealFlags, Box<dyn std::error::Err
         DATABASE_FILE
     };
     let db_path = app.path().app_data_dir()?.join(db_file);
+    let local_dir = app.path().app_local_data_dir()?;
     let paths = RealPaths {
-        downloads: app.path().app_local_data_dir()?.join(DOWNLOADS_DIR),
+        downloads: local_dir.join(DOWNLOADS_DIR),
     };
+    paparats_download::cleanup_stale_downloads(&paths.downloads, stored.keep);
     let runtime = tauri::async_runtime::handle().inner().clone();
     let ui = Arc::new(events::TauriEvents::new(app.handle().clone()));
     let browser = Arc::new(SystemBrowser(app.handle().clone()));
-    let state =
+    let mut state =
         services::AppState::open(&db_path, ui, runtime, services::system_clock(), |storage| {
             Strategies::from_flags(flags, &CatalogEnv::from_env(), storage, &paths, browser)
         })?;
+    if let Some(logs) = log_dir {
+        state = state.with_diagnostics(DiagnosticPaths {
+            logs,
+            diagnostics: local_dir.join("diagnostics"),
+        });
+    }
     let running = state.flags();
     tauri::async_runtime::spawn(state.startup());
     if running.catalog {

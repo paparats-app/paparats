@@ -269,6 +269,7 @@ async fn install(
     installer
         .install(request, &mut open)
         .await
+        .map(|outcome| outcome.app)
         .map_err(|e| e.to_string())
 }
 

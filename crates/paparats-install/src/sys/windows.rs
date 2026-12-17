@@ -34,6 +34,7 @@ use windows::Win32::Security::WinTrust::{
     WTD_STATEACTION_VERIFY, WTD_UI_NONE, WTHelperGetProvSignerFromChain,
     WTHelperProvDataFromStateData, WinVerifyTrust,
 };
+use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::Win32::System::ApplicationInstallationAndServicing::{
     MSIDBOPEN_READONLY, MSIHANDLE, MsiDatabaseOpenViewW, MsiGetSummaryInformationW,
     MsiOpenDatabaseW, MsiRecordGetStringW, MsiSummaryInfoGetPropertyW, MsiViewExecute,
@@ -43,8 +44,14 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance,
     CoInitializeEx, CoTaskMemFree, CoUninitialize, IPersistFile,
 };
+use windows::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+    SetInformationJobObject, TerminateJobObject,
+};
 use windows::Win32::System::Threading::{
-    GetExitCodeProcess, TerminateProcess, WaitForSingleObject,
+    GetExitCodeProcess, OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE, TerminateProcess,
+    WaitForSingleObject,
 };
 use windows::Win32::UI::Shell::{
     FOLDERID_LocalAppData, FOLDERID_Programs, FOLDERID_System, IShellLinkW, KF_FLAG_DEFAULT,
@@ -644,6 +651,85 @@ pub(crate) fn msix_remove(name: &str, publisher: &str) -> Result<(), InstallErro
         deployment_result(&result)?;
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Disk space & process-tree Job Objects (0.2 reliability)
+
+/// Free bytes available to the current user on the volume holding `path` (or its closest existing
+/// ancestor).
+pub(crate) fn available_space(path: &Path) -> Result<u64, InstallError> {
+    let mut probe = path;
+    while !probe.exists() {
+        let Some(parent) = probe.parent() else {
+            break;
+        };
+        probe = parent;
+    }
+    let dir = wide(probe.as_os_str());
+    let mut free_to_caller = 0u64;
+    // SAFETY: `dir` is a NUL-terminated UTF-16 path that outlives the call; `free_to_caller` is a
+    // valid out-pointer to a local u64.
+    unsafe { GetDiskFreeSpaceExW(PCWSTR(dir.as_ptr()), Some(&mut free_to_caller), None, None) }
+        .map_err(system)?;
+    Ok(free_to_caller)
+}
+
+/// A Windows Job Object configured with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. Assigning an
+/// installer process ensures every child process it spawns is terminated if the installer times
+/// out or is cancelled.
+pub(crate) struct ProcessJob(Owned<HANDLE>);
+
+// SAFETY: a Windows kernel job handle is thread-safe to transfer across threads and close on any
+// thread.
+unsafe impl Send for ProcessJob {}
+// SAFETY: methods on `ProcessJob` call thread-safe kernel APIs on the owned job handle.
+unsafe impl Sync for ProcessJob {}
+
+impl ProcessJob {
+    pub(crate) fn create() -> Option<Self> {
+        // SAFETY: creating an anonymous job object with default security attributes.
+        let handle = unsafe { CreateJobObjectW(None, PCWSTR::null()) }.ok()?;
+        // SAFETY: `handle` was just returned by CreateJobObjectW; `Owned` closes it once.
+        let job = unsafe { Owned::new(handle) };
+        let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // SAFETY: `*job` is a valid job handle and `info` has the exact struct size matching
+        // `JobObjectExtendedLimitInformation`.
+        if unsafe {
+            SetInformationJobObject(
+                *job,
+                JobObjectExtendedLimitInformation,
+                (&raw const info).cast(),
+                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        }
+        .is_err()
+        {
+            return None;
+        }
+        Some(Self(job))
+    }
+
+    /// Assigns `pid` to the job (best effort: a process already in an incompatible job or gone is
+    /// skipped without failing the install).
+    pub(crate) fn assign(&self, pid: u32) {
+        // SAFETY: opening a process by PID with only quota + terminate rights.
+        let Ok(raw) = (unsafe { OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, false, pid) })
+        else {
+            return;
+        };
+        // SAFETY: `raw` was returned by `OpenProcess` and is owned solely by `proc_handle`.
+        let proc_handle = unsafe { Owned::new(raw) };
+        // SAFETY: both handles are valid and owned for the duration of the call.
+        let _ = unsafe { AssignProcessToJobObject(*self.0, *proc_handle) };
+    }
+
+    /// Terminates every process in the job tree.
+    pub(crate) fn terminate(&self) {
+        // SAFETY: `*self.0` is a live job handle owned by `self`.
+        let _ = unsafe { TerminateJobObject(*self.0, 1) };
+    }
 }
 
 #[cfg(test)]

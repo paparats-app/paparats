@@ -202,6 +202,8 @@ pub struct StoredSettings {
     pub theme: ThemePreference,
     /// How often the catalog refreshes in the background.
     pub schedule: UpdateSchedule,
+    /// Keep downloaded installers after installing.
+    pub keep: bool,
 }
 
 impl Default for StoredSettings {
@@ -213,6 +215,7 @@ impl Default for StoredSettings {
             startup: defaults.startup,
             theme: defaults.theme,
             schedule: defaults.schedule,
+            keep: defaults.keep,
         }
     }
 }
@@ -233,6 +236,7 @@ impl StoredSettings {
         pick(map.get("startup"), &mut stored.startup);
         pick(map.get("theme"), &mut stored.theme);
         pick(map.get("schedule"), &mut stored.schedule);
+        pick(map.get("keep"), &mut stored.keep);
         stored
     }
 
@@ -502,6 +506,7 @@ mod tests {
                 startup: false,
                 theme: ThemePreference::Light,
                 schedule: UpdateSchedule::Weekly,
+                keep: false,
             }
         );
         // Wrong types and unknown values fall back to the defaults, key by key.

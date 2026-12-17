@@ -11,6 +11,7 @@ export function useLibrary(): UseQueryResult<Library> {
 }
 
 export interface LibraryActions {
+  rescan(): Promise<Library>;
   setFavorite(appId: AppId, favorite: boolean): Promise<Library>;
   uninstall(appId: AppId): Promise<Library>;
   open(appId: AppId): Promise<void>;
@@ -27,6 +28,7 @@ export function useLibraryActions(): LibraryActions {
       return library;
     };
     return {
+      rescan: () => write(install.rescan()),
       setFavorite: (appId, favorite) => write(install.setFavorite(appId, favorite)),
       uninstall: (appId) => write(install.uninstall(appId)),
       open: (appId) => install.open(appId),

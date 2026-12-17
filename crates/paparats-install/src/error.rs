@@ -52,6 +52,12 @@ pub enum InstallError {
     Busy,
     #[error("the installer did not finish in time")]
     TimedOut,
+    /// Not enough free disk space on the target drive.
+    #[error("not enough free disk space (need {required} bytes, {available} bytes available)")]
+    DiskFull { required: u64, available: u64 },
+    /// A file in the app's folder is locked because the app is running.
+    #[error("the app appears to be running; close it and try again")]
+    AppRunning,
     /// The installer finished with a failure exit code.
     #[error("the installer exited with code {0}")]
     ExitCode(i32),
@@ -81,6 +87,8 @@ impl InstallError {
             Self::InstallerCancelled => "installerCancelled",
             Self::Busy => "busy",
             Self::TimedOut => "timedOut",
+            Self::DiskFull { .. } => "diskFull",
+            Self::AppRunning => "appRunning",
             Self::ExitCode(_) => "exitCode",
             Self::Io(_) => "io",
             Self::System(_) => "system",

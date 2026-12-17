@@ -7,7 +7,7 @@ import { recordInstalled } from "@/domain/apps";
 import { useOffline } from "@/hooks/useOffline";
 import { queryKeys } from "@/queries";
 import { useServices } from "@/services";
-import type { Library } from "@/services/types";
+import type { Catalog, Library } from "@/services/types";
 import { useDownloadsStore } from "./useDownloadsStore";
 import { useSettingsStore } from "./useSettingsStore";
 import { useUiStore } from "./useUiStore";
@@ -29,6 +29,10 @@ export function useDownloadsBridge(): void {
   useEffect(() => {
     let alive = true;
     const store = useDownloadsStore.getState;
+    const appName = (appId: string) =>
+      queryClient.getQueryData<Catalog>(queryKeys.catalog)?.apps.find((a) => a.id === appId)
+        ?.name ?? appId;
+
     const unsubscribe = downloads.subscribe((event) => {
       // Record an install in the cached library before the item leaves the queue, so no render
       // sees the app as neither downloading nor installed ("Get" flashing until the refetch).
@@ -47,6 +51,20 @@ export function useDownloadsBridge(): void {
       if (outcome.installed) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.library });
         void queryClient.invalidateQueries({ queryKey: queryKeys.account });
+        if (outcome.installed.restartRequired) {
+          useUiStore
+            .getState()
+            .notify(
+              tRef.current("common.restartRequired", { app: appName(outcome.installed.appId) }),
+            );
+        }
+      }
+      if (outcome.failed) {
+        useUiStore.getState().notify(
+          tRef.current(`common.downloadErrors.${outcome.failed.code}`, {
+            app: appName(outcome.failed.appId),
+          }),
+        );
       }
       if (outcome.batchFinished) useUiStore.getState().notify(tRef.current("updates.allUpdated"));
     });

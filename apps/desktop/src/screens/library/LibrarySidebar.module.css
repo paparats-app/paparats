@@ -24,7 +24,10 @@
   padding: var(--sp-16) var(--sp-18);
 }
 
-.statsTitle {
+.statsHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   margin-bottom: var(--sp-10);
 }
 

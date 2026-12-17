@@ -20,6 +20,17 @@ impl AppState {
         self.with_installed(library).await
     }
 
+    /// Forces an immediate rescan of this PC's installed apps (dropping the short-lived cache)
+    /// and returns the fresh library.
+    pub async fn rescan_library(&self) -> AppResult<Library> {
+        self.read_inventory(|inventory| {
+            inventory.refresh();
+            Ok(())
+        })
+        .await?;
+        self.get_library().await
+    }
+
     pub async fn set_favorite(&self, app_id: &str, favorite: bool) -> AppResult<Library> {
         let library = self.storage.set_favorite(app_id, favorite)?;
         self.with_installed(library).await
@@ -333,7 +344,8 @@ mod tests {
             &'a self,
             _request: paparats_install::InstallRequest<'a>,
             _gate: &'a mut paparats_install::Gate,
-        ) -> paparats_install::BoxFuture<'a, Result<InstalledApp, InstallError>> {
+        ) -> paparats_install::BoxFuture<'a, Result<paparats_install::InstallOutcome, InstallError>>
+        {
             Box::pin(async { Err(InstallError::Unsupported("test")) })
         }
 

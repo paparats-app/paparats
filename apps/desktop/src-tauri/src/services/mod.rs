@@ -15,7 +15,7 @@ mod system;
 pub mod wiring;
 
 use std::future::Future;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -49,6 +49,14 @@ pub fn system_clock() -> Clock {
 /// `account_sign_in` call waiting for it.
 type SignInResult = Result<Account, AppError>;
 
+/// Local folders used to assemble a redacted diagnostic report without sending anything over
+/// the network.
+#[derive(Debug, Clone)]
+pub struct DiagnosticPaths {
+    pub logs: PathBuf,
+    pub diagnostics: PathBuf,
+}
+
 /// Everything the commands need, managed by Tauri.
 pub struct AppState {
     storage: Arc<Storage>,
@@ -66,6 +74,7 @@ pub struct AppState {
     engine: DownloadEngine,
     clock: Clock,
     folders: paparats_inventory::KnownFolders,
+    diagnostics: Option<DiagnosticPaths>,
 }
 
 impl std::fmt::Debug for AppState {
@@ -155,7 +164,14 @@ impl AppState {
             engine,
             clock,
             folders,
+            diagnostics: None,
         })
+    }
+
+    /// Configures the folders used to collect and save a local diagnostic report.
+    pub fn with_diagnostics(mut self, paths: DiagnosticPaths) -> Self {
+        self.diagnostics = Some(paths);
+        self
     }
 
     /// The real strategies running.

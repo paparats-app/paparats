@@ -1,5 +1,6 @@
 import { useDialogStore, type DialogState } from "@/stores/useDialogStore";
 import { AddChannelDialog } from "./dialogs/AddChannelDialog";
+import { ConfirmUninstallDialog } from "./dialogs/ConfirmUninstallDialog";
 import { PlanDialog } from "./dialogs/PlanDialog";
 import { ReleaseIdeaDialog } from "./dialogs/ReleaseIdeaDialog";
 import { ReportDialog } from "./dialogs/ReportDialog";
@@ -30,5 +31,7 @@ function renderDialog(dialog: DialogState) {
       return <TrustConfirmDialog channelId={dialog.channelId} />;
     case "suggestIdea":
       return <SuggestIdeaDialog appId={dialog.appId} />;
+    case "confirmUninstall":
+      return <ConfirmUninstallDialog appId={dialog.appId} />;
   }
 }

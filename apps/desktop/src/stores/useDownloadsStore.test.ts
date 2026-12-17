@@ -111,6 +111,7 @@ describe("events", () => {
     await store().enqueue([req("vscode")]);
     expect(store().applyEvent(state("vscode", { kind: "downloading" }))).toEqual({
       installed: null,
+      failed: null,
       batchFinished: false,
       unknown: false,
     });
@@ -130,23 +131,41 @@ describe("events", () => {
   it("removes landed items and marks installed updates as just updated", async () => {
     await store().enqueue([req("vscode"), req("files", "install")]);
     const outcome = store().applyEvent(
-      state("vscode", { kind: "installed", version: "2.0", update: true }),
+      state("vscode", { kind: "installed", version: "2.0", update: true, restartRequired: false }),
     );
-    expect(outcome.installed).toEqual({ appId: "vscode", version: "2.0", update: true });
+    expect(outcome.installed).toEqual({
+      appId: "vscode",
+      version: "2.0",
+      update: true,
+      restartRequired: false,
+    });
     expect(store().items.vscode).toBeUndefined();
     expect(store().order).toEqual(["files"]);
     expect(store().justUpdated).toEqual({ vscode: true });
 
-    store().applyEvent(state("files", { kind: "installed", version: "2.0", update: false }));
+    store().applyEvent(
+      state("files", { kind: "installed", version: "2.0", update: false, restartRequired: false }),
+    );
     expect(store().justUpdated).toEqual({ vscode: true });
   });
 
-  it("removes cancelled and failed items without markers", async () => {
+  it("removes cancelled and records structured errors for failed items", async () => {
     await store().enqueue([req("vscode"), req("krita")]);
     expect(store().applyEvent(state("vscode", { kind: "cancelled" })).installed).toBeNull();
-    store().applyEvent(state("krita", { kind: "failed", message: "hash mismatch" }));
+    const failedOutcome = store().applyEvent(
+      state("krita", { kind: "failed", code: "hashMismatch", message: "hash mismatch" }),
+    );
+    expect(failedOutcome.failed).toEqual({
+      appId: "krita",
+      code: "hashMismatch",
+      message: "hash mismatch",
+    });
+    expect(store().errors.krita).toMatchObject({ code: "hashMismatch", message: "hash mismatch" });
     expect(store().order).toEqual([]);
     expect(store().justUpdated).toEqual({});
+    // Re-enqueuing clears the stored error.
+    await store().enqueue([req("krita")]);
+    expect(store().errors.krita).toBeUndefined();
   });
 });
 
@@ -161,15 +180,20 @@ describe("batch (Update all)", () => {
     expect(store().batch).toEqual({ ids: ["vscode", "obsidian"] });
 
     let outcome = store().applyEvent(
-      state("vscode", { kind: "installed", version: "2.0", update: true }),
+      state("vscode", { kind: "installed", version: "2.0", update: true, restartRequired: false }),
     );
     expect(outcome.batchFinished).toBe(false);
     outcome = store().applyEvent(
-      state("files", { kind: "installed", version: "2.0", update: false }),
+      state("files", { kind: "installed", version: "2.0", update: false, restartRequired: false }),
     );
     expect(outcome.batchFinished).toBe(false);
     outcome = store().applyEvent(
-      state("obsidian", { kind: "installed", version: "2.0", update: true }),
+      state("obsidian", {
+        kind: "installed",
+        version: "2.0",
+        update: true,
+        restartRequired: false,
+      }),
     );
     expect(outcome.batchFinished).toBe(true);
     expect(store().batch).toBeNull();
@@ -177,7 +201,9 @@ describe("batch (Update all)", () => {
 
   it("ends without the toast when the last item is cancelled", async () => {
     await store().startBatch([req("vscode"), req("obsidian")]);
-    store().applyEvent(state("vscode", { kind: "installed", version: "2.0", update: true }));
+    store().applyEvent(
+      state("vscode", { kind: "installed", version: "2.0", update: true, restartRequired: false }),
+    );
     const outcome = store().applyEvent(state("obsidian", { kind: "cancelled" }));
     expect(outcome.batchFinished).toBe(false);
     expect(store().batch).toBeNull();
@@ -185,7 +211,9 @@ describe("batch (Update all)", () => {
 
   it("reports progress: landed items count as 100 %", async () => {
     await store().startBatch([req("a"), req("b"), req("c"), req("d")]);
-    store().applyEvent(state("a", { kind: "installed", version: "2.0", update: true }));
+    store().applyEvent(
+      state("a", { kind: "installed", version: "2.0", update: true, restartRequired: false }),
+    );
     store().applyEvent(state("b", { kind: "downloading" }));
     store().applyEvent(progress("b", 50));
     expect(batchProgress(store().batch, store().items)).toEqual({

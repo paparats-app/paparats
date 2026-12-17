@@ -23,8 +23,8 @@ use paparats_core::{DownloadRequest, Package};
 use paparats_install::{BoxFuture, Gate};
 
 pub use engine::{Clock, DEFAULT_CONCURRENCY, DownloadEngine, DownloadObserver, EngineConfig};
-pub use error::DownloadError;
-pub use http::{HttpTransfer, HttpTransferConfig, PROGRESS_INTERVAL};
+pub use error::{DownloadError, install_error_code};
+pub use http::{HttpTransfer, HttpTransferConfig, PROGRESS_INTERVAL, cleanup_stale_downloads};
 pub use paparats_install::{Cancelled, GateState, InstallTarget};
 pub use simulated::{Random, SimulatedTransfer, TICK};
 

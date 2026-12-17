@@ -17,6 +17,7 @@ export type {
   ChannelSubscription,
   Collection,
   Device,
+  DownloadErrorCode,
   DownloadItem,
   DownloadKind,
   DownloadPhase,

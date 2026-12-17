@@ -11,6 +11,7 @@ pub const APP_COMMANDS: &[&str] = &[
     "catalog_get_platform",
     // install (library)
     "install_get_library",
+    "install_rescan",
     "install_set_favorite",
     "install_uninstall",
     "install_open",
@@ -56,6 +57,7 @@ pub const APP_COMMANDS: &[&str] = &[
     "account_sign_out",
     // system
     "system_today",
+    "system_save_diagnostic_report",
     // native shell
     "shell_set_locale",
     "shell_set_minimize_to_tray",

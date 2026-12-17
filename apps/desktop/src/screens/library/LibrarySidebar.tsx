@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CountPill } from "@/components/CountPill";
 import { Icon, type IconName } from "@/components/Icon";
@@ -7,7 +7,9 @@ import type { LibraryFilter } from "@/domain/apps";
 import { pickText } from "@/domain/text";
 import { useLocale } from "@/hooks";
 import { useFormat } from "@/i18n/format";
+import { useLibraryActions } from "@/queries";
 import { useLibraryStore } from "@/stores/useLibraryStore";
+import { useUiStore } from "@/stores/useUiStore";
 import type { LibraryModel } from "./useLibraryModel";
 import styles from "./LibrarySidebar.module.css";
 
@@ -33,6 +35,18 @@ export function LibrarySidebar({ model }: { model: LibraryModel }) {
   const openId = useLibraryStore((s) => s.collection);
   const openCollection = useLibraryStore((s) => s.openCollection);
   const setFilter = useLibraryStore((s) => s.setFilter);
+  const { rescan } = useLibraryActions();
+  const notify = useUiStore((s) => s.notify);
+  const [rescanning, setRescanning] = useState(false);
+
+  const runRescan = () => {
+    if (rescanning) return;
+    setRescanning(true);
+    rescan()
+      .then(() => notify(t("library.rescanned")))
+      .catch(() => undefined)
+      .finally(() => setRescanning(false));
+  };
 
   const filterLabels: Record<LibraryFilter, string> = {
     all: t("common.all"),
@@ -44,9 +58,20 @@ export function LibrarySidebar({ model }: { model: LibraryModel }) {
   return (
     <aside className={styles.aside}>
       <section className={`${styles.panel} ${styles.stats}`} aria-labelledby={ids.stats}>
-        <h2 id={ids.stats} className={`${styles.title} ${styles.statsTitle}`}>
-          {t("library.libraryStats")}
-        </h2>
+        <div className={styles.statsHeader}>
+          <h2 id={ids.stats} className={styles.title}>
+            {t("library.libraryStats")}
+          </h2>
+          <button
+            type="button"
+            className={styles.add}
+            aria-label={t("library.rescan")}
+            aria-busy={rescanning || undefined}
+            onClick={runRescan}
+          >
+            <Icon name="refresh-cw" size={14} strokeWidth={2} />
+          </button>
+        </div>
         <div className={styles.statList}>
           <StatTile
             icon="layout-grid"

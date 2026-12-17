@@ -36,5 +36,11 @@ export const library: LocaleCatalog<typeof En> = {
   browseApps: "Да каталога",
   viewAs: "Выгляд",
   moreActionsFor: "Іншыя дзеянні: {{app}}",
+  uninstallFailed: "Не атрымалася выдаліць {{app}}. Паспрабуйце выдаліць праз налады Windows.",
+  confirmUninstallTitle: "Выдаліць {{app}}?",
+  confirmUninstallBody:
+    "{{app}} будзе выдалена праз яе праграму выдалення. Некаторыя праграмы могуць запытаць пацвярджэнне або правы адміністратара.",
+  rescan: "Праверыць зноў",
+  rescanned: "Спіс усталяваных праграм абноўлены",
   signature: "— Paparats",
 };

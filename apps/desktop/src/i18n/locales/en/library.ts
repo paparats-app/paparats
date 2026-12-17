@@ -31,5 +31,11 @@ export const library = {
   browseApps: "Browse apps",
   viewAs: "View",
   moreActionsFor: "More actions for {{app}}",
+  uninstallFailed: "Couldn’t uninstall {{app}}. Try removing it in Windows Settings.",
+  confirmUninstallTitle: "Uninstall {{app}}?",
+  confirmUninstallBody:
+    "{{app}} will be removed using its uninstaller. Some installers may ask for confirmation or administrator rights.",
+  rescan: "Rescan",
+  rescanned: "Installed apps updated",
   signature: "— Paparats",
 } as const;

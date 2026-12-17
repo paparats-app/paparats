@@ -26,5 +26,6 @@ export function createMockSystemService(ctx: MockContext): SystemService {
     openExternal: (url) => ctx.respond(() => void externalUrl(url)),
     copyToClipboard: browserCopyToClipboard,
     setAutostart: () => ctx.respond(() => undefined),
+    saveDiagnosticReport: () => ctx.respond(() => `paparats-diagnostic-${ctx.today}.txt`),
   };
 }

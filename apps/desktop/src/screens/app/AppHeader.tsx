@@ -13,6 +13,7 @@ import { useFormat, type Format } from "@/i18n/format";
 import { useLibrary, useLibraryActions } from "@/queries";
 import { useDownloadStatus } from "@/screens/shared";
 import type { App } from "@/services/types";
+import { useDownloadsStore } from "@/stores/useDownloadsStore";
 import styles from "./AppHeader.module.css";
 
 const ignore = () => undefined;
@@ -122,6 +123,8 @@ function AppActionPanel({ app, format }: { app: App; format: Format }) {
   const isFavorite = favorites?.includes(app.id) ?? false;
   const busy = isBusy(action.state);
   const status = useDownloadStatus(app, action.state, action.progress);
+  const error = useDownloadsStore((s) => s.errors[app.id]);
+  const clearError = useDownloadsStore((s) => s.clearError);
 
   return (
     <div className={styles.aside}>
@@ -146,6 +149,23 @@ function AppActionPanel({ app, format }: { app: App; format: Format }) {
               {t("common.cancel")}
             </button>
           </div>
+        </div>
+      ) : error ? (
+        <div className={styles.errorBox} role="alert">
+          <Icon name="triangle-alert" size={14} strokeWidth={2} className={styles.errorIcon} />
+          <span className={styles.errorText}>
+            {t(`common.downloadErrors.${error.code}`, { app: app.name })}
+          </span>
+          <button
+            type="button"
+            className={styles.cancel}
+            onClick={() => {
+              clearError(app.id);
+              action.run();
+            }}
+          >
+            {t("common.retry")}
+          </button>
         </div>
       ) : (
         <div className={styles.sub}>

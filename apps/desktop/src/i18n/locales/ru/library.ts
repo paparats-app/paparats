@@ -36,5 +36,11 @@ export const library: LocaleCatalog<typeof En> = {
   browseApps: "В каталог",
   viewAs: "Вид",
   moreActionsFor: "Другие действия: {{app}}",
+  uninstallFailed: "Не удалось удалить {{app}}. Попробуйте удалить через параметры Windows.",
+  confirmUninstallTitle: "Удалить {{app}}?",
+  confirmUninstallBody:
+    "{{app}} будет удалено через собственный деинсталлятор. Некоторые программы могут запросить подтверждение или права администратора.",
+  rescan: "Пересканировать",
+  rescanned: "Список установленных приложений обновлён",
   signature: "— Paparats",
 };

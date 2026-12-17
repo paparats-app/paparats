@@ -258,7 +258,7 @@ fn download_events_arrive_after_the_library_is_updated() {
         if payload["phase"]["kind"] == "installed" {
             assert_eq!(
                 payload["phase"],
-                json!({"kind": "installed", "version": "1.8.10", "update": true})
+                json!({"kind": "installed", "version": "1.8.10", "update": true, "restartRequired": false})
             );
             break version;
         }

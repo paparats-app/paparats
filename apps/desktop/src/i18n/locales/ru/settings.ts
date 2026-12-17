@@ -7,6 +7,8 @@ export const settings: LocaleCatalog<typeof En> = {
   change: "Изменить…",
   build: "Сборка",
   historyCleared: "История поиска очищена",
+  diagnosticSaved: "Диагностический отчёт сохранён локально",
+  diagnosticFailed: "Не удалось сохранить диагностический отчёт",
   signedOut: "Вы вышли из аккаунта",
   notSignedIn: "Вход не выполнен",
   signIn: "Войти",
@@ -77,6 +79,11 @@ export const settings: LocaleCatalog<typeof En> = {
     crash: {
       title: "Отправлять отчёты о сбоях",
       hint: "Выключено по умолчанию. Без имён файлов.",
+    },
+    diagnosticReport: {
+      title: "Диагностический отчёт",
+      hint: "Сохранить локальный журнал без личных путей, чтобы приложить к сообщению об ошибке. Ничего не отправляется автоматически.",
+      action: "Сохранить отчёт",
     },
     history: {
       title: "История поиска",

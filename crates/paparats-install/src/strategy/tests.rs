@@ -56,6 +56,7 @@ async fn install(
             &mut g,
         )
         .await
+        .map(|outcome| outcome.app)
 }
 
 fn app(app_id: &str, version: &str) -> InstalledApp {
@@ -94,7 +95,7 @@ async fn from_flags_picks_the_implementation() {
     };
     tokio::time::pause();
     let installed = simulated.install(request, &mut g).await.unwrap();
-    assert_eq!(installed.version, "3.0.21");
+    assert_eq!(installed.app.version, "3.0.21");
     #[cfg(windows)]
     assert!(from_flags(true, Arc::new(StrictTrust)).is_ok());
 }

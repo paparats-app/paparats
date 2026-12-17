@@ -21,6 +21,30 @@ use crate::{DownloadError, Job, ProgressFn, Transfer, TransferOutput, TransferPr
 /// Progress cadence while bytes are flowing (10 Hz).
 pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
+/// Free-space headroom kept alongside a downloaded package (64 MiB).
+const DOWNLOAD_SPACE_HEADROOM: u64 = 64 * 1024 * 1024;
+
+/// Removes stale `.part` downloads (and leftover installers when `keep_downloads` is `false`)
+/// left behind by a previous crashed session. Best effort: never fails startup.
+pub fn cleanup_stale_downloads(work_dir: &Path, keep_downloads: bool) {
+    let Ok(entries) = std::fs::read_dir(work_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let is_part = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("part"));
+        if is_part || !keep_downloads {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
 /// How [`HttpTransfer`] is set up.
 #[derive(Debug, Clone)]
 pub struct HttpTransferConfig {
@@ -236,6 +260,19 @@ impl HttpTransfer {
             .to_ascii_lowercase();
         let limit = job.package.size_bytes;
         tokio::fs::create_dir_all(&self.work_dir).await?;
+        if limit > 0 {
+            let existing = existing_len(part).await?;
+            let remaining = limit.saturating_sub(existing);
+            let required = remaining.saturating_add(DOWNLOAD_SPACE_HEADROOM);
+            if let Ok(available) = paparats_install::available_disk_space(&self.work_dir)
+                && available < required
+            {
+                return Err(DownloadError::DiskFull {
+                    required,
+                    available,
+                });
+            }
+        }
         let mut reporter = Reporter {
             progress,
             total: limit,

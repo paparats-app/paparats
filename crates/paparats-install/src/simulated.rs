@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use paparats_core::InstalledApp;
 
-use crate::{BoxFuture, Gate, InstallError, InstallRequest, Installer};
+use crate::{BoxFuture, Gate, InstallError, InstallOutcome, InstallRequest, Installer};
 
 /// The prototype's tick.
 pub const TICK: Duration = Duration::from_millis(110);
@@ -45,7 +45,7 @@ impl Installer for SimulatedInstaller {
         &'a self,
         request: InstallRequest<'a>,
         gate: &'a mut Gate,
-    ) -> BoxFuture<'a, Result<InstalledApp, InstallError>> {
+    ) -> BoxFuture<'a, Result<InstallOutcome, InstallError>> {
         Box::pin(async move {
             let mut held = 0;
             while held < self.hold_ticks {
@@ -58,11 +58,11 @@ impl Installer for SimulatedInstaller {
                     held += 1;
                 }
             }
-            Ok(InstalledApp {
+            Ok(InstallOutcome::ok(InstalledApp {
                 app_id: request.package.app_id.clone(),
                 version: request.package.version.clone(),
                 last_used: request.date.to_owned(),
-            })
+            }))
         })
     }
 
@@ -93,13 +93,14 @@ mod tests {
         let target = InstallTarget::default();
         let (_ctl, mut g) = gate(GateState::OPEN);
         let start = Instant::now();
-        let app = SimulatedInstaller::new()
+        let outcome = SimulatedInstaller::new()
             .install(request(&package, &target), &mut g)
             .await
             .unwrap();
         assert_eq!(start.elapsed(), TICK * HOLD_TICKS);
+        assert!(!outcome.restart_required);
         assert_eq!(
-            app,
+            outcome.app,
             InstalledApp {
                 app_id: "vlc".into(),
                 version: "3.0.21".into(),

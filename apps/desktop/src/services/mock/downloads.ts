@@ -108,7 +108,7 @@ export function createMockDownloadService(
       date: ctx.today,
     });
     if (update) world.account.usage.updatesInstalled += 1;
-    emitPhase(appId, { kind: "installed", version, update });
+    emitPhase(appId, { kind: "installed", version, update, restartRequired: false });
     pump();
   }
 

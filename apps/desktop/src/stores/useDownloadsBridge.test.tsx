@@ -1,6 +1,7 @@
 import { act } from "@testing-library/react";
-import { flush, renderWithServices, resetStores } from "@/hooks/testing";
+import { createTestServices, flush, renderWithServices, resetStores } from "@/hooks/testing";
 import { queryKeys } from "@/queries";
+import type { DownloadEvent } from "@/services";
 import type { DownloadRequest } from "@/services/types";
 import { useDownloadsBridge } from "./useDownloadsBridge";
 import { useDownloadsStore } from "./useDownloadsStore";
@@ -127,6 +128,46 @@ it("does not push the default concurrency before settings are loaded", async () 
   const setConcurrency = vi.spyOn(services.downloads, "setConcurrency");
   await flush();
   expect(setConcurrency).not.toHaveBeenCalled();
+  unmount();
+  services.dispose();
+});
+
+it("toasts a localised message when a download fails or requires a restart", async () => {
+  let emit: ((event: DownloadEvent) => void) | null = null;
+  const services = createTestServices();
+  const originalSubscribe = services.downloads.subscribe;
+  vi.spyOn(services.downloads, "subscribe").mockImplementation((listener) => {
+    emit = listener;
+    return originalSubscribe(listener);
+  });
+  const catalog = await services.catalog.getCatalog();
+  const { queryClient, unmount } = renderWithServices(() => useDownloadsBridge(), services);
+  queryClient.setQueryData(queryKeys.catalog, catalog);
+  await flush();
+
+  act(() => {
+    emit?.({
+      type: "state",
+      payload: {
+        appId: "obsidian",
+        phase: { kind: "failed", code: "assetNotFound", message: "HTTP 404" },
+      },
+    });
+  });
+  expect(useUiStore.getState().toast?.message).toBe(
+    "The release file for Obsidian is unavailable from the author.",
+  );
+
+  act(() => {
+    emit?.({
+      type: "state",
+      payload: {
+        appId: "obsidian",
+        phase: { kind: "installed", version: "1.9.0", update: true, restartRequired: true },
+      },
+    });
+  });
+  expect(useUiStore.getState().toast?.message).toBe("Obsidian updated. Restart Windows to finish.");
   unmount();
   services.dispose();
 });

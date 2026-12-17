@@ -89,6 +89,29 @@ pub struct InstallRequest<'a> {
     pub date: &'a str,
 }
 
+/// Free bytes available to the current user on the volume holding `path`.
+pub fn available_disk_space(path: &Path) -> Result<u64, InstallError> {
+    sys::available_space(path)
+}
+
+/// Outcome of a completed installation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InstallOutcome {
+    pub app: InstalledApp,
+    /// `true` when the installer succeeded with exit code 3010 or 1641 (Windows restart finishes
+    /// the update).
+    pub restart_required: bool,
+}
+
+impl InstallOutcome {
+    pub fn ok(app: InstalledApp) -> Self {
+        Self {
+            app,
+            restart_required: false,
+        }
+    }
+}
+
 /// Installs and removes apps.
 pub trait Installer: Send + Sync + 'static {
     /// Installs `request.package`. Long steps wait while `gate` is closed and stop with
@@ -97,7 +120,7 @@ pub trait Installer: Send + Sync + 'static {
         &'a self,
         request: InstallRequest<'a>,
         gate: &'a mut Gate,
-    ) -> BoxFuture<'a, Result<InstalledApp, InstallError>>;
+    ) -> BoxFuture<'a, Result<InstallOutcome, InstallError>>;
 
     /// Removes an installed app from this PC.
     fn uninstall<'a>(&'a self, app: &'a InstalledApp) -> BoxFuture<'a, Result<(), InstallError>>;

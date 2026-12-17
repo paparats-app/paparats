@@ -74,6 +74,7 @@ function ConnectedRow({ row, settings }: ConnectedRowProps) {
   const { signOut } = useAccountActions();
   const account = useAccount().data;
   const [signingOut, setSigningOut] = useState(false);
+  const [savingReport, setSavingReport] = useState(false);
   const clearing = useRef(false);
 
   if (!isRowCopyId(i18n, row.id)) return null;
@@ -193,6 +194,19 @@ function ConnectedRow({ row, settings }: ConnectedRowProps) {
               });
           };
           break;
+        case "saveDiagnosticReport":
+          onAction = () => {
+            if (savingReport) return;
+            setSavingReport(true);
+            system
+              .saveDiagnosticReport()
+              .then(
+                () => notify(t("settings.diagnosticSaved")),
+                () => notify(t("settings.diagnosticFailed")),
+              )
+              .finally(() => setSavingReport(false));
+          };
+          break;
         case "signOut":
           if (signedOut) {
             onAction = () => useFirstLaunchStore.getState().openSignIn();
@@ -221,7 +235,10 @@ function ConnectedRow({ row, settings }: ConnectedRowProps) {
           hint={hint}
           actionLabel={actionLabel}
           onAction={onAction}
-          busy={row.action === "signOut" && signingOut}
+          busy={
+            (row.action === "signOut" && signingOut) ||
+            (row.action === "saveDiagnosticReport" && savingReport)
+          }
         />
       );
     }

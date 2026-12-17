@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-system-save-diagnostic-report"
+description = "Enables the system_save_diagnostic_report command without any pre-configured scope."
+commands.allow = ["system_save_diagnostic_report"]
+
+[[permission]]
+identifier = "deny-system-save-diagnostic-report"
+description = "Denies the system_save_diagnostic_report command without any pre-configured scope."
+commands.deny = ["system_save_diagnostic_report"]

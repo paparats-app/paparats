@@ -9,6 +9,7 @@ import { useFormat } from "@/i18n/format";
 import { useLibrary, useLibraryActions } from "@/queries";
 import { toActionView, useDownloadStatus, useStoreAppView } from "@/screens/shared";
 import type { App } from "@/services/types";
+import { useDialogStore } from "@/stores/useDialogStore";
 import { useDownloadsStore } from "@/stores/useDownloadsStore";
 import { useLibraryStore } from "@/stores/useLibraryStore";
 import { useUiStore } from "@/stores/useUiStore";
@@ -52,9 +53,11 @@ export function useLibraryItem(app: App): LibraryItemView {
   const favorite = useLibrary().data?.favorites.includes(app.id) ?? false;
   const actions = useLibraryActions();
   const clearJustUpdated = useDownloadsStore((s) => s.clearJustUpdated);
+  const error = useDownloadsStore((s) => s.errors[app.id]);
   const menuOpen = useLibraryStore((s) => s.menuFor === app.id);
   const toggleMenu = useLibraryStore((s) => s.toggleMenu);
   const closeMenu = useLibraryStore((s) => s.closeMenu);
+  const openDialog = useDialogStore((s) => s.open);
   const notify = useUiStore((s) => s.notify);
 
   const { state, progress } = action;
@@ -68,6 +71,7 @@ export function useLibraryItem(app: App): LibraryItemView {
   const hasUpdate = state === "update";
   let statusSub: string = lastUsed;
   if (busy) statusSub = download?.size ?? "";
+  else if (error) statusSub = t(`common.downloadErrors.${error.code}`, { app: app.name });
   else if (hasUpdate) statusSub = `${t("common.update")} → ${app.version}`;
 
   let license: string = app.license;
@@ -107,10 +111,19 @@ export function useLibraryItem(app: App): LibraryItemView {
     },
     uninstall() {
       closeMenu();
-      actions.uninstall(app.id).then(() => {
-        clearJustUpdated(app.id);
-        notify(t("common.uninstalled", { app: app.name }));
-      }, ignore);
+      // Real-catalog apps ask for confirmation first because Windows' or the app's own uninstaller
+      // may run; the demo world keeps immediate uninstall (prototype parity).
+      if (app.source) {
+        openDialog({ kind: "confirmUninstall", appId: app.id });
+        return;
+      }
+      actions.uninstall(app.id).then(
+        () => {
+          clearJustUpdated(app.id);
+          notify(t("common.uninstalled", { app: app.name }));
+        },
+        () => notify(t("library.uninstallFailed", { app: app.name })),
+      );
     },
   };
 }

@@ -166,3 +166,28 @@
   font-size: var(--fs-secondary-sm);
   text-align: center;
 }
+
+.errorBox {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-6);
+  margin-top: var(--sp-10);
+  padding: var(--sp-8) var(--sp-10);
+  border: 1px solid var(--offline-border);
+  border-radius: var(--r-8);
+  background: var(--offline-ground);
+  color: var(--text);
+  font-size: var(--fs-secondary-sm);
+  line-height: 1.4;
+}
+
+.errorIcon {
+  flex: none;
+  margin-top: var(--sp-2);
+  color: var(--danger);
+}
+
+.errorText {
+  flex: 1;
+  min-width: 0;
+}

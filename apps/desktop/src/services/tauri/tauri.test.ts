@@ -124,6 +124,7 @@ describe("tauri adapters: commands", () => {
     ["catalog.getCatalog", (s) => s.catalog.getCatalog(), "catalog_get_catalog", {}],
     ["catalog.getPlatform", (s) => s.catalog.getPlatform(), "catalog_get_platform", {}],
     ["install.getLibrary", (s) => s.install.getLibrary(), "install_get_library", {}],
+    ["install.rescan", (s) => s.install.rescan(), "install_rescan", {}],
     [
       "install.setFavorite",
       (s) => s.install.setFavorite("krita", true),
@@ -268,6 +269,12 @@ describe("tauri adapters: commands", () => {
       { email: "me@example.com", password: "pw" },
     ],
     ["account.signOut", (s) => s.account.signOut(), "account_sign_out", {}],
+    [
+      "system.saveDiagnosticReport",
+      (s) => s.system.saveDiagnosticReport(),
+      "system_save_diagnostic_report",
+      {},
+    ],
   ];
 
   const table = routes.map(([method, call, cmd, args]) => [method, cmd, args, call] as const);
@@ -328,7 +335,7 @@ describe("tauri adapters: download events", () => {
   const installing: DownloadStateChange = { appId: "obs", phase: { kind: "installing" } };
   const installed: DownloadStateChange = {
     appId: "obs",
-    phase: { kind: "installed", version: "31.1.2", update: false },
+    phase: { kind: "installed", version: "31.1.2", update: false, restartRequired: false },
   };
   const snapshot = { items: [], concurrency: 2, online: true };
 

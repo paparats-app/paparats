@@ -46,3 +46,19 @@ pub(crate) fn msix_add(_uri: &str) -> Result<(), InstallError> {
 pub(crate) fn msix_remove(_name: &str, _publisher: &str) -> Result<(), InstallError> {
     Err(InstallError::Unsupported("msix"))
 }
+
+pub(crate) fn available_space(_path: &Path) -> Result<u64, InstallError> {
+    Ok(u64::MAX)
+}
+
+pub(crate) struct ProcessJob;
+
+impl ProcessJob {
+    pub(crate) fn create() -> Option<Self> {
+        None
+    }
+
+    pub(crate) fn assign(&self, _pid: u32) {}
+
+    pub(crate) fn terminate(&self) {}
+}

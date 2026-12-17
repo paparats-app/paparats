@@ -4,6 +4,8 @@ export const settings = {
   change: "Change…",
   build: "Build",
   historyCleared: "Search history cleared",
+  diagnosticSaved: "Diagnostic report saved locally",
+  diagnosticFailed: "Couldn’t save diagnostic report",
   signedOut: "Signed out",
   notSignedIn: "Not signed in",
   signIn: "Sign in",
@@ -59,6 +61,11 @@ export const settings = {
     crash: {
       title: "Send crash reports",
       hint: "Off by default. Reports never include file names.",
+    },
+    diagnosticReport: {
+      title: "Diagnostic report",
+      hint: "Save a redacted local log to attach to a bug report. Nothing is sent automatically.",
+      action: "Save report",
     },
     history: { title: "Search history", hint: "Stored on this PC only.", action: "Clear" },
     profileLink: {

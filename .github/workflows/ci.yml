@@ -64,6 +64,27 @@ jobs:
       - name: Bindings are up to date
         run: pnpm specta:check
 
+  audit:
+    name: Security audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Audit JS production dependencies
+        run: pnpm audit --prod --audit-level=high
+
+      - name: Audit Rust dependencies (RustSec)
+        uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
   build:
     name: Build installer
     needs: checks

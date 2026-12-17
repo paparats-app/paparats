@@ -1,0 +1,14 @@
+# Default maintainers
+* @paparats-app/maintainers
+
+# Security-critical surfaces (require review from security maintainers)
+/crates/paparats-core/src/hosts.rs       @paparats-app/maintainers
+/crates/paparats-catalog/src/envelope.rs @paparats-app/maintainers
+/crates/paparats-catalog/src/remote/     @paparats-app/maintainers
+/crates/paparats-install/                @paparats-app/maintainers
+/crates/paparats-download/               @paparats-app/maintainers
+/apps/desktop/src-tauri/capabilities/    @paparats-app/maintainers
+/apps/desktop/src-tauri/tauri.conf.json  @paparats-app/maintainers
+/apps/desktop/src-tauri/scripts/         @paparats-app/maintainers
+/.github/workflows/                      @paparats-app/maintainers
+/SECURITY.md                             @paparats-app/maintainers

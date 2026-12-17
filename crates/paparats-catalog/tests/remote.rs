@@ -1012,3 +1012,78 @@ async fn a_new_directory_rechecks_cached_channel_manifests() {
         "the copy that no longer verifies is dropped"
     );
 }
+
+#[tokio::test]
+async fn official_key_rotation_from_primary_to_backup_and_revocation() {
+    let server = Server::start().await;
+    publish(&server);
+    let storage = memory();
+
+    let primary = official();
+    let backup = key(7);
+    let dual_keys = KeyRing::new()
+        .with(OFFICIAL_ID, primary.verifying_key())
+        .unwrap()
+        .with("paparats-backup", backup.verifying_key())
+        .unwrap();
+
+    let mut cfg = RemoteConfig::new(server.url("/v1/"), dual_keys).allow_host("127.0.0.1");
+    cfg.use_env_proxy = false;
+    let remote = RemoteCatalog::new(cfg, Arc::clone(&storage)).unwrap();
+
+    // 1. Initial sync succeeds with primary key.
+    let first = remote.refresh(TODAY).await;
+    assert!(first.is_ok());
+
+    // 2. Cutover: server switches to signing newer manifests with the offline backup key.
+    let mut rotated_dir = directory(&server);
+    rotated_dir.generated = "2026-09-16".into();
+    let mut rotated_cat = catalog_manifest("2026-09-16");
+    rotated_cat.catalog.apps[0].name = "Obsidian Rotated".into();
+    let mut rotated_plat = platform_manifest();
+    rotated_plat.generated = "2026-09-16".into();
+    server.set(
+        "/v1/channels.json",
+        Reply::ok(signed(&backup, "paparats-backup", &rotated_dir), "\"d-b\""),
+    );
+    server.set(
+        "/v1/catalog.json",
+        Reply::ok(signed(&backup, "paparats-backup", &rotated_cat), "\"c-b\""),
+    );
+    server.set(
+        "/v1/platform.json",
+        Reply::ok(signed(&backup, "paparats-backup", &rotated_plat), "\"p-b\""),
+    );
+
+    let cutover = remote.refresh("2026-09-16").await;
+    assert!(cutover.is_ok());
+    assert_eq!(remote.catalog().unwrap().apps[0].name, "Obsidian Rotated");
+
+    // 3. Next client version removes the retired primary key: cached backup-signed manifests
+    //    keep working, while anything signed by the revoked primary is rejected.
+    let backup_only = KeyRing::new()
+        .with("paparats-backup", backup.verifying_key())
+        .unwrap();
+    let mut next_cfg = RemoteConfig::new(server.url("/v1/"), backup_only).allow_host("127.0.0.1");
+    next_cfg.use_env_proxy = false;
+    let restarted = RemoteCatalog::new(next_cfg, Arc::clone(&storage)).unwrap();
+    assert_eq!(
+        restarted.catalog().unwrap().apps[0].name,
+        "Obsidian Rotated"
+    );
+
+    let revoked_cat = catalog_manifest("2026-09-17");
+    server.set(
+        "/v1/catalog.json",
+        Reply::ok(official_signed(&revoked_cat), "\"c-old-key\""),
+    );
+    let report = restarted.refresh("2026-09-17").await;
+    assert!(matches!(
+        report.catalog,
+        Err(CatalogError::UnknownKey(id)) if id == OFFICIAL_ID
+    ));
+    assert_eq!(
+        restarted.catalog().unwrap().apps[0].name,
+        "Obsidian Rotated"
+    );
+}

@@ -515,3 +515,54 @@ async fn cancel_removes_the_partial_download() {
     assert!(h.files().is_empty());
     assert!(h.installer.seen.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn loopback_throughput_meets_budget() {
+    // Two concurrent 16 MiB streams over loopback with full SHA-256 verification.
+    let size = 16 * 1024 * 1024;
+    let data = body(size);
+    let digest = sha256(&data);
+    let server = Server::start(Arc::clone(&data), 256 * 1024, Duration::ZERO).await;
+    let mut h = harness(&["127.0.0.1"]);
+    h.engine.set_concurrency(2).unwrap();
+
+    let mut j1 = job(server.url("/a.msi"), &data, Some(digest.clone()));
+    j1.request.app_id = "bench-a".into();
+    j1.package.app_id = "bench-a".into();
+    let mut j2 = job(server.url("/b.msi"), &data, Some(digest));
+    j2.request.app_id = "bench-b".into();
+    j2.package.app_id = "bench-b".into();
+
+    let started = std::time::Instant::now();
+    h.engine.enqueue([j1, j2]);
+
+    let mut done = 0usize;
+    while done < 2 {
+        let ev = tokio::time::timeout(Duration::from_secs(30), h.events.recv())
+            .await
+            .expect("throughput test timed out")
+            .expect("event channel closed");
+        if let Ev::State(s) = ev {
+            if is_installed(&s.phase) {
+                done += 1;
+            } else if is_failed(&s.phase) {
+                panic!("download failed during throughput test: {:?}", s.phase);
+            }
+        }
+    }
+    let elapsed = started.elapsed().as_secs_f64();
+    let total_bytes = (size * 2) as f64;
+    let mbps = (total_bytes * 8.0) / elapsed / 1_000_000.0;
+    eprintln!(
+        "loopback_throughput_meets_budget: {:.1} MiB in {:.3}s = {:.0} Mbps",
+        total_bytes / 1_048_576.0,
+        elapsed,
+        mbps
+    );
+    // STACK.md budget is >= 500 Mbps in release builds; debug builds run unoptimized SHA-256.
+    let min_mbps = if cfg!(debug_assertions) { 50.0 } else { 500.0 };
+    assert!(
+        mbps >= min_mbps,
+        "loopback throughput {mbps:.1} Mbps is below budget {min_mbps:.0} Mbps"
+    );
+}

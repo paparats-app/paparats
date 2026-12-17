@@ -1,9 +1,9 @@
 name: Release
 
-# A tag vX.Y.Z builds the signed installer, its updater signature, latest.json and SHA256SUMS and
-# drafts a GitHub Release with them. Publishing the draft is a deliberate, manual step: the
-# updater reads releases/latest/download/latest.json, so a published release reaches every
-# installed client. Release notes come from docs/releases/vX.Y.Z.md.
+# A tag vX.Y.Z builds the signed x64 and ARM64 installers, their updater signatures, latest.json
+# and SHA256SUMS, and drafts a GitHub Release with them. Publishing the draft is a deliberate,
+# manual step: the updater reads releases/latest/download/latest.json, so a published release
+# reaches every installed client. Release notes come from docs/releases/vX.Y.Z.md.
 
 on:
   push:
@@ -20,23 +20,14 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  release:
-    name: Build and draft the release
+  gate:
+    name: Verify tag, snapshot and gate
     runs-on: windows-latest
-    # The environment holds the updater key; its deployment policy admits v* tags only.
     environment: release
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     env:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-      # Code signing, when its secrets exist (see ci.yml and scripts/sign-windows.mjs).
-      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-      TRUSTED_SIGNING_ENDPOINT: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
-      TRUSTED_SIGNING_ACCOUNT: ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
-      TRUSTED_SIGNING_PROFILE: ${{ secrets.TRUSTED_SIGNING_PROFILE }}
-      WINDOWS_CERTIFICATE_PFX_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_PFX_BASE64 }}
-      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
     steps:
       - uses: actions/checkout@v7
 
@@ -57,12 +48,13 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: The tag matches the version in the code
+        id: version
         shell: bash
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
           node scripts/version.mjs check "$VERSION"
           test -f "docs/releases/v$VERSION.md" || { echo "docs/releases/v$VERSION.md is missing"; exit 1; }
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: The updater key is present
         shell: bash
@@ -78,6 +70,68 @@ jobs:
       - name: Gate
         run: pnpm check
 
+      - name: Upload refreshed catalog snapshot
+        uses: actions/upload-artifact@v7
+        with:
+          name: catalog-snapshot
+          path: apps/desktop/src-tauri/catalog-snapshot
+          if-no-files-found: error
+
+  build:
+    name: Build installer (${{ matrix.arch }})
+    needs: gate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    environment: release
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      # Code signing, when its secrets exist (see docs/code-signing.md and scripts/sign-windows.mjs).
+      PAPARATS_REQUIRE_SIGNING: ${{ vars.PAPARATS_REQUIRE_SIGNING }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      TRUSTED_SIGNING_ENDPOINT: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
+      TRUSTED_SIGNING_ACCOUNT: ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
+      TRUSTED_SIGNING_PROFILE: ${{ secrets.TRUSTED_SIGNING_PROFILE }}
+      WINDOWS_CERTIFICATE_PFX_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_PFX_BASE64 }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.arch }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Restore catalog snapshot
+        uses: actions/download-artifact@v7
+        with:
+          name: catalog-snapshot
+          path: apps/desktop/src-tauri/catalog-snapshot
+
       - name: Install trusted-signing-cli
         if: ${{ env.AZURE_CLIENT_ID != '' }}
         run: cargo install trusted-signing-cli --locked
@@ -91,25 +145,67 @@ jobs:
           "WINDOWS_CERTIFICATE_PFX=$path" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Build the installer with updater artifacts
-        run: pnpm tauri build --config src-tauri/tauri.updater.conf.json
+        run: pnpm tauri build --target ${{ matrix.target }} --config src-tauri/tauri.updater.conf.json
 
       - name: Installer size budget (< 15 MB)
         shell: pwsh
         run: |
-          $installer = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          $installer = Get-ChildItem "target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
+          if (-not $installer) { throw "No NSIS installer found for ${{ matrix.target }}" }
           $mb = [math]::Round($installer.Length / 1MB, 2)
           "$($installer.Name): $mb MB"
           if ($installer.Length -ge 15MB) { throw "The installer is $mb MB; the budget is 15 MB." }
 
+      - name: Upload bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: nsis-${{ matrix.arch }}
+          path: |
+            target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe
+            target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe.sig
+          if-no-files-found: error
+
+  draft:
+    name: Draft GitHub release
+    needs: [gate, build]
+    runs-on: windows-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Download x64 bundle
+        uses: actions/download-artifact@v7
+        with:
+          name: nsis-x64
+          path: bundles/x64
+
+      - name: Download arm64 bundle
+        uses: actions/download-artifact@v7
+        with:
+          name: nsis-arm64
+          path: bundles/arm64
+
       - name: latest.json and SHA256SUMS
         shell: bash
-        run: node scripts/release-manifest.mjs --version "$VERSION" --repo "$GITHUB_REPOSITORY" --notes "docs/releases/v$VERSION.md" --out release
+        run: |
+          VERSION="${{ needs.gate.outputs.version }}"
+          node scripts/release-manifest.mjs \
+            --version "$VERSION" \
+            --repo "$GITHUB_REPOSITORY" \
+            --notes "docs/releases/v$VERSION.md" \
+            --bundles "bundles/x64,bundles/arm64" \
+            --out release
 
       - name: Draft the GitHub release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          VERSION="${{ needs.gate.outputs.version }}"
           gh release create "v$VERSION" release/* \
             --draft --verify-tag \
             --title "Paparats $VERSION" \

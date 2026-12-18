@@ -236,7 +236,15 @@ fn init_state(app: &mut tauri::App) -> Result<RealFlags, Box<dyn std::error::Err
     }
     let _ = state.set_download_concurrency(stored.parallel);
     let running = state.flags();
-    tauri::async_runtime::spawn(state.startup());
+    let startup_handle = app.handle().clone();
+    let startup_task = state.startup();
+    tauri::async_runtime::spawn(async move {
+        if startup_task.await
+            && let Err(e) = CatalogChangedEvent.emit(&startup_handle)
+        {
+            tracing::warn!(error = %e, "could not tell the UI about the refreshed startup catalog");
+        }
+    });
     if running.catalog {
         refresh_on_schedule(
             app.handle().clone(),

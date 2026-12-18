@@ -291,7 +291,7 @@ impl AppState {
         let today = self.today();
         async move {
             let Some(remote) = remote else { return false };
-            refresh_remote(
+            let _ = refresh_remote(
                 &remote,
                 &catalog,
                 inventory.as_ref(),
@@ -306,9 +306,9 @@ impl AppState {
 
     /// Work that starts with the app and runs in the background: the remote catalog's refresh
     /// (then the inventory learns its apps and the active channels sync), warming the real
-    /// inventory's scan, and the signed-in profile from the account API. Nothing in the demo
-    /// world.
-    pub fn startup(&self) -> impl Future<Output = ()> + Send + 'static {
+    /// inventory's scan, and the signed-in profile from the account API. Returns `true` when the
+    /// remote catalog or any active channel was updated so the UI can invalidate its cache.
+    pub fn startup(&self) -> impl Future<Output = bool> + Send + 'static {
         let remote = self.catalog.remote().cloned();
         let catalog = self.catalog.clone();
         let ready = Arc::clone(&self.catalog_ready);
@@ -319,7 +319,7 @@ impl AppState {
         let today = self.today();
         async move {
             let catalog_work = async {
-                let Some(remote) = remote else { return };
+                let Some(remote) = remote else { return false };
                 refresh_remote(
                     &remote,
                     &catalog,
@@ -328,7 +328,7 @@ impl AppState {
                     &today,
                     Some(&ready),
                 )
-                .await;
+                .await
             };
             let inventory_work = async {
                 if warm_inventory {
@@ -344,13 +344,14 @@ impl AppState {
                     tracing::warn!(error = %e, "could not refresh the profile from the account API");
                 }
             };
-            tokio::join!(catalog_work, inventory_work, account_work);
+            let (updated, (), ()) = tokio::join!(catalog_work, inventory_work, account_work);
+            updated
         }
     }
 }
 
 /// Refreshes the official manifests, teaches the inventory the catalog's apps, marks the catalog
-/// `ready` (startup) and syncs the active channels.
+/// `ready` (startup) and syncs the active channels. Returns `true` when any manifest was updated.
 async fn refresh_remote(
     remote: &paparats_catalog::RemoteCatalog,
     catalog: &CatalogBackend,
@@ -358,11 +359,14 @@ async fn refresh_remote(
     storage: &Storage,
     today: &str,
     ready: Option<&watch::Sender<bool>>,
-) {
+) -> bool {
     let report = remote.refresh(today).await;
     if !report.is_ok() {
         tracing::warn!("the remote catalog was not fully refreshed; using what is cached");
     }
+    let mut updated = matches!(report.directory, Ok(paparats_catalog::Freshness::Updated))
+        || matches!(report.catalog, Ok(paparats_catalog::Freshness::Updated))
+        || matches!(report.platform, Ok(paparats_catalog::Freshness::Updated));
     if let Ok(c) = catalog.catalog() {
         inventory.set_catalog(&c.apps);
     }
@@ -379,10 +383,15 @@ async fn refresh_remote(
         .collect();
     for (id, outcome) in remote.sync_channels(&active, today).await {
         match outcome {
+            Ok(paparats_core::SyncOutcome::Synced { .. }) => {
+                updated = true;
+                allow_community_downloads(catalog, storage, &id);
+            }
             Ok(_) => allow_community_downloads(catalog, storage, &id),
             Err(e) => tracing::warn!(channel = %id, error = %e, "channel sync failed"),
         }
     }
+    updated
 }
 
 /// With the remote catalog: allows the download hosts of a followed, active community channel's

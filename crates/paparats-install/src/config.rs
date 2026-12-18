@@ -15,7 +15,7 @@ const RECEIPTS_DIR: &str = "receipts";
 const SHORTCUTS_DIR: &str = "Paparats";
 
 /// The longest an MSI/EXE installer may run before it is stopped.
-pub const DEFAULT_PROCESS_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+pub const DEFAULT_PROCESS_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallerConfig {

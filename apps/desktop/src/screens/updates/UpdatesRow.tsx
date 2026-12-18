@@ -68,6 +68,7 @@ export function UpdatesRow({ app }: { app: App }) {
       expanded={expanded}
       onToggleExpanded={() => toggleExpanded(app.id)}
       notes={notes}
+      onCancel={busy ? action.cancel : undefined}
       onOpen={open}
     />
   );

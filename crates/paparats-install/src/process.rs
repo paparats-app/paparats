@@ -5,9 +5,11 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use crate::{InstallError, args, sys};
+use crate::{Gate, InstallError, args, sys};
 
 /// `ERROR_ELEVATION_REQUIRED`: the program's manifest demands administrator rights.
 const ERROR_ELEVATION_REQUIRED: i32 = 740;
@@ -48,12 +50,52 @@ pub fn command(run: &Run) -> Command {
 /// Runs the installer to completion and returns its exit code. A timed-out non-elevated installer
 /// has its entire process tree terminated via a Windows Job Object.
 pub async fn run(run: Run) -> Result<i32, InstallError> {
+    run_inner(run, None).await
+}
+
+/// Runs the installer like [`run`], additionally terminating the process tree promptly if `gate`
+/// is cancelled while the installer is executing.
+pub async fn run_cancellable(run: Run, gate: &mut Gate) -> Result<i32, InstallError> {
+    run_inner(run, Some(gate)).await
+}
+
+async fn wait_gate_cancelled(gate: Option<&mut Gate>) {
+    let Some(gate) = gate else {
+        std::future::pending::<()>().await;
+        return;
+    };
+    if gate.is_cancelled() {
+        return;
+    }
+    while !gate.changed().await.cancelled {}
+}
+
+async fn run_inner(run: Run, gate: Option<&mut Gate>) -> Result<i32, InstallError> {
+    if gate.as_deref().is_some_and(Gate::is_cancelled) {
+        return Err(InstallError::Cancelled);
+    }
     if run.elevate {
         let params = args::join_windows_args(&run.args)?;
-        return tokio::task::spawn_blocking(move || {
-            sys::run_elevated(&run.program, &params, run.dir.as_deref(), run.timeout)
-        })
-        .await?;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&cancel);
+        let mut task = tokio::task::spawn_blocking(move || {
+            sys::run_elevated(
+                &run.program,
+                &params,
+                run.dir.as_deref(),
+                run.timeout,
+                Some(&flag),
+            )
+        });
+        let joined = tokio::select! {
+            biased;
+            () = wait_gate_cancelled(gate) => {
+                cancel.store(true, Ordering::Relaxed);
+                task.await
+            }
+            joined = &mut task => joined,
+        };
+        return joined?;
     }
     let job = sys::ProcessJob::create();
     let mut child = tokio::process::Command::from(command(&run))
@@ -66,17 +108,22 @@ pub async fn run(run: Run) -> Result<i32, InstallError> {
     if let (Some(job), Some(pid)) = (&job, child.id()) {
         job.assign(pid);
     }
-    match tokio::time::timeout(run.timeout, child.wait()).await {
-        Ok(status) => Ok(status?.code().unwrap_or(-1)),
-        Err(_) => {
-            if let Some(job) = &job {
-                job.terminate();
-            }
-            let _ = child.start_kill();
-            let _ = child.wait().await;
-            Err(InstallError::TimedOut)
+    let outcome = tokio::select! {
+        biased;
+        () = wait_gate_cancelled(gate) => Err(InstallError::Cancelled),
+        waited = tokio::time::timeout(run.timeout, child.wait()) => match waited {
+            Ok(status) => Ok(status?.code().unwrap_or(-1)),
+            Err(_) => Err(InstallError::TimedOut),
         }
+    };
+    if outcome.is_err() {
+        if let Some(job) = &job {
+            job.terminate();
+        }
+        let _ = child.start_kill();
+        let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
     }
+    outcome
 }
 
 /// The folder a file lives in (installers run there).
@@ -146,6 +193,29 @@ mod tests {
         let started = std::time::Instant::now();
         assert!(matches!(run(slow).await, Err(InstallError::TimedOut)));
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn cancelling_gate_terminates_running_installer() {
+        let (ctrl, mut gate) = crate::gate(crate::GateState::OPEN);
+        let slow = Run {
+            program: system32("PING.EXE"),
+            args: vec!["-n".into(), "30".into(), "127.0.0.1".into()],
+            dir: None,
+            timeout: Duration::from_secs(30),
+            elevate: false,
+        };
+        let started = std::time::Instant::now();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            ctrl.cancel();
+        });
+        assert!(matches!(
+            run_cancellable(slow, &mut gate).await,
+            Err(InstallError::Cancelled)
+        ));
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 
     #[tokio::test]

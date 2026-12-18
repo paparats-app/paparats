@@ -177,6 +177,20 @@ impl StrategyInstaller {
         }
     }
 
+    async fn acquire_exclusive(
+        &self,
+        gate: &mut Gate,
+    ) -> Result<tokio::sync::MutexGuard<'_, ()>, InstallError> {
+        tokio::select! {
+            biased;
+            () = wait_cancelled(gate) => Err(InstallError::Cancelled),
+            guard = self.exclusive.lock() => {
+                ensure_open(gate)?;
+                Ok(guard)
+            }
+        }
+    }
+
     async fn install_msi(
         &self,
         request: InstallRequest<'_>,
@@ -185,7 +199,7 @@ impl StrategyInstaller {
         let path = request.file.ok_or(InstallError::MissingFile)?.to_path_buf();
         let package = request.package.clone();
         let trust = self.trust.trust(request.package);
-        let _turn = self.exclusive.lock().await;
+        let _turn = self.acquire_exclusive(gate).await?;
         ensure_open(gate)?;
         let checked = path.clone();
         let (file, info) = blocking(gate, move |_| {
@@ -203,19 +217,30 @@ impl StrategyInstaller {
             (false, _) => MsiScope::MachineWide,
         };
         tracing::info!(app = %request.package.app_id, ?scope, "running msiexec");
-        let code = process::run(Run {
-            program: self.config.msiexec.clone(),
-            args: args::msi_install(&path, scope),
-            dir: None,
-            timeout: self.config.process_timeout,
-            elevate: scope == MsiScope::MachineWide,
-        })
+        let renames_before = sys::pending_file_rename_bytes();
+        let code = process::run_cancellable(
+            Run {
+                program: self.config.msiexec.clone(),
+                args: args::msi_install(&path, scope),
+                dir: None,
+                timeout: self.config.process_timeout,
+                elevate: scope == MsiScope::MachineWide,
+            },
+            gate,
+        )
         .await;
         drop(file);
         let outcome = exit::msi(code?);
         log_outcome(&request.package.app_id, "msi", outcome);
-        let restart_required = outcome == ExitOutcome::SuccessRebootRequired;
+        let mut restart_required = outcome == ExitOutcome::SuccessRebootRequired;
         outcome.into_result()?;
+        if !restart_required && sys::pending_file_rename_bytes() > renames_before {
+            tracing::info!(
+                app = %request.package.app_id,
+                "installer scheduled pending file renames; restart required"
+            );
+            restart_required = true;
+        }
         self.receipts.save(
             &request.package.app_id,
             &Receipt::Msi {
@@ -249,26 +274,37 @@ impl StrategyInstaller {
         let argv = args::exe_silent(manifest_args)?;
         let package = request.package.clone();
         let trust = self.trust.trust(request.package);
-        let _turn = self.exclusive.lock().await;
+        let _turn = self.acquire_exclusive(gate).await?;
         ensure_open(gate)?;
         let checked = path.clone();
         let file = blocking(gate, move |_| verify_signed(&checked, &package, trust)).await?;
         ensure_open(gate)?;
         let machine_wide = !request.target.per_user || request.package.machine_wide;
         tracing::info!(app = %request.package.app_id, machine_wide, "running the installer");
-        let code = process::run(Run {
-            dir: process::parent_dir(&path),
-            program: path,
-            args: argv,
-            timeout: self.config.process_timeout,
-            elevate: machine_wide,
-        })
+        let renames_before = sys::pending_file_rename_bytes();
+        let code = process::run_cancellable(
+            Run {
+                dir: process::parent_dir(&path),
+                program: path,
+                args: argv,
+                timeout: self.config.process_timeout,
+                elevate: machine_wide,
+            },
+            gate,
+        )
         .await;
         drop(file);
         let outcome = exit::exe(code?);
         log_outcome(&request.package.app_id, "exeSilent", outcome);
-        let restart_required = outcome == ExitOutcome::SuccessRebootRequired;
+        let mut restart_required = outcome == ExitOutcome::SuccessRebootRequired;
         outcome.into_result()?;
+        if !restart_required && sys::pending_file_rename_bytes() > renames_before {
+            tracing::info!(
+                app = %request.package.app_id,
+                "installer scheduled pending file renames; restart required"
+            );
+            restart_required = true;
+        }
         self.receipts.save(
             &request.package.app_id,
             &Receipt::ExeSilent {
@@ -288,7 +324,7 @@ impl StrategyInstaller {
     ) -> Result<InstallOutcome, InstallError> {
         let path = request.file.ok_or(InstallError::MissingFile)?.to_path_buf();
         let sha256 = request.package.sha256.clone();
-        let _turn = self.exclusive.lock().await;
+        let _turn = self.acquire_exclusive(gate).await?;
         ensure_open(gate)?;
         // The OS verifies the package signature itself; the hash ties it to the manifest.
         let (file, uri, identity) = blocking(gate, move |_| {

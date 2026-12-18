@@ -27,6 +27,7 @@ pub(crate) fn run_elevated(
     _params: &[u16],
     _dir: Option<&Path>,
     _timeout: Duration,
+    _cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<i32, InstallError> {
     Err(InstallError::Unsupported("elevation"))
 }
@@ -62,6 +63,10 @@ pub(crate) fn send_notification(
     _sound: bool,
 ) -> Result<(), InstallError> {
     Ok(())
+}
+
+pub(crate) fn pending_file_rename_bytes() -> u32 {
+    0
 }
 
 pub(crate) fn pick_folder(_initial: Option<&Path>) -> Result<Option<PathBuf>, InstallError> {

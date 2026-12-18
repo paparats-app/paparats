@@ -16,6 +16,10 @@
   padding: var(--sp-12) var(--sp-14) var(--sp-12) var(--sp-16);
 }
 
+.main[data-cancellable] {
+  grid-template-columns: 48px minmax(0, 1fr) 80px 130px 32px 36px;
+}
+
 .tile,
 .identity {
   padding: 0;
@@ -90,6 +94,10 @@
 
 .expand.expand {
   width: 36px;
+}
+
+.cancel.cancel {
+  width: 32px;
 }
 
 .panel {

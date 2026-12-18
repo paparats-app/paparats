@@ -32,6 +32,8 @@ export interface UpdateRowProps {
   onToggleExpanded: () => void;
   /** Release notes shown under "What's new". */
   notes: readonly string[];
+  /** Cancels a queued, downloading, paused, or installing update on this row. */
+  onCancel?: () => void;
   /** Opens the app page (icon, name, "View details →"). */
   onOpen?: () => void;
   className?: string;
@@ -53,6 +55,7 @@ export function UpdateRow({
   expanded,
   onToggleExpanded,
   notes,
+  onCancel,
   onOpen,
   className,
 }: UpdateRowProps) {
@@ -63,7 +66,7 @@ export function UpdateRow({
     : action;
   return (
     <div className={cx(styles.row, className)} data-expanded={expanded || undefined}>
-      <div className={styles.main}>
+      <div className={styles.main} data-cancellable={onCancel ? "" : undefined}>
         {/* A pointer shortcut to the name button beside it (the prototype's tile is a button):
             not focusable and hidden from assistive tech, which use the name button. */}
         <div className={styles.tile} onClick={onOpen} aria-hidden="true">
@@ -88,6 +91,17 @@ export function UpdateRow({
         </button>
         <div className={styles.size}>{sizeLabel}</div>
         <AppActionButton action={shown} size="sm" strong fullWidth className={styles.action} />
+        {onCancel && (
+          <IconButton
+            icon="x"
+            label={t("common.cancel")}
+            size="sm"
+            iconSize={15}
+            iconStrokeWidth={2}
+            className={styles.cancel}
+            onClick={onCancel}
+          />
+        )}
         <IconButton
           icon={expanded ? "chevron-up" : "chevron-down"}
           label={expanded ? t("updates.hideDetails") : t("updates.viewDetails")}

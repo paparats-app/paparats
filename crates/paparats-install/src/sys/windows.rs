@@ -10,7 +10,8 @@ use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::ptr;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::Uri;
@@ -52,6 +53,7 @@ use windows::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
     SetInformationJobObject, TerminateJobObject,
 };
+use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_MULTI_SZ, RegGetValueW};
 use windows::Win32::System::Threading::{
     GetExitCodeProcess, OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE, TerminateProcess,
     WaitForSingleObject,
@@ -479,13 +481,18 @@ fn product_code(db: MSIHANDLE) -> Result<String, InstallError> {
 const SHOW_HIDDEN: i32 = 0;
 
 /// Runs `program` elevated through `ShellExecuteExW` with the `runas` verb (the UAC prompt) and
-/// waits for it. `params` is an already quoted argument string (see `args::join_windows_args`).
+/// waits for it, polling `cancel` so a user cancellation terminates the process promptly.
+/// `params` is an already quoted argument string (see `args::join_windows_args`).
 pub(crate) fn run_elevated(
     program: &Path,
     params: &[u16],
     dir: Option<&Path>,
     timeout: Duration,
+    cancel: Option<&AtomicBool>,
 ) -> Result<i32, InstallError> {
+    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        return Err(InstallError::Cancelled);
+    }
     let file = wide(program.as_os_str());
     let parameters: Vec<u16> = params.iter().copied().chain(std::iter::once(0)).collect();
     let directory = dir.map(|d| wide(d.as_os_str()));
@@ -517,22 +524,33 @@ pub(crate) fn run_elevated(
     }
     // SAFETY: with SEE_MASK_NOCLOSEPROCESS the process handle is ours; `Owned` closes it once.
     let process = unsafe { Owned::new(info.hProcess) };
-    let millis = u32::try_from(timeout.as_millis())
-        .unwrap_or(u32::MAX)
-        .min(u32::MAX - 1);
-    // SAFETY: valid process handle.
-    let wait = unsafe { WaitForSingleObject(*process, millis) };
-    if wait == WAIT_TIMEOUT {
-        // SAFETY: valid process handle. Terminating may be denied for an elevated process; the
-        // timeout is reported either way.
-        let _ = unsafe { TerminateProcess(*process, 1) };
-        return Err(InstallError::TimedOut);
-    }
-    if wait != WAIT_OBJECT_0 {
-        return Err(InstallError::System(format!(
-            "waiting for the elevated installer failed ({:#x})",
-            wait.0
-        )));
+    let deadline = Instant::now() + timeout;
+    loop {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            // SAFETY: valid process handle. Terminating may be denied for an elevated process;
+            // cancellation is still reported promptly so the queue is never wedged.
+            let _ = unsafe { TerminateProcess(*process, 1) };
+            return Err(InstallError::Cancelled);
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            // SAFETY: valid process handle. Terminating may be denied for an elevated process;
+            // the timeout is reported either way.
+            let _ = unsafe { TerminateProcess(*process, 1) };
+            return Err(InstallError::TimedOut);
+        }
+        let slice_ms = u32::try_from(remaining.as_millis().min(250)).unwrap_or(250);
+        // SAFETY: valid process handle.
+        let wait = unsafe { WaitForSingleObject(*process, slice_ms) };
+        if wait == WAIT_OBJECT_0 {
+            break;
+        }
+        if wait != WAIT_TIMEOUT {
+            return Err(InstallError::System(format!(
+                "waiting for the elevated installer failed ({:#x})",
+                wait.0
+            )));
+        }
     }
     let mut code = 0u32;
     // SAFETY: valid process handle; out-pointer to a local.
@@ -799,6 +817,27 @@ pub(crate) fn send_notification(
         .map_err(system)?;
     notifier.Show(&toast).map_err(system)?;
     Ok(())
+}
+
+/// Byte size of `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\PendingFileRenameOperations`
+/// (`0` when absent). Comparing before and after an installer catches silent installers (e.g. Inno
+/// Setup `/NORESTART`) that exited 0 after scheduling locked-file replacements for the next reboot.
+pub(crate) fn pending_file_rename_bytes() -> u32 {
+    let mut size = 0u32;
+    // SAFETY: static NUL-terminated registry paths and a valid local `u32` out-pointer; `pvdata`
+    // is `None`, so Windows only queries the value's byte length without writing a buffer.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!(r"SYSTEM\CurrentControlSet\Control\Session Manager"),
+            w!("PendingFileRenameOperations"),
+            RRF_RT_REG_MULTI_SZ,
+            None,
+            None,
+            Some(&mut size),
+        )
+    };
+    if status.is_ok() { size } else { 0 }
 }
 
 /// Opens the native Windows folder picker (`IFileOpenDialog` with `FOS_PICKFOLDERS`). Returns

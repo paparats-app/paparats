@@ -124,10 +124,11 @@ pub fn extract(
     let mut declared: u64 = 0;
     for i in 0..zip.len() {
         let entry = zip.by_index_raw(i).map_err(zip_error)?;
-        let path = safe_relative_path(entry.name())?;
+        let entry_name = entry.name().map_err(zip_error)?;
+        let path = safe_relative_path(&entry_name)?;
         if entry.is_symlink() {
             return Err(InstallError::UnsafeArchivePath(
-                entry.name().chars().take(200).collect(),
+                entry_name.chars().take(200).collect(),
             ));
         }
         if entry.encrypted() {

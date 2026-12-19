@@ -80,10 +80,11 @@ jobs:
       - name: Audit JS production dependencies
         run: pnpm audit --prod --audit-level=high
 
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@cargo-audit
+
       - name: Audit Rust dependencies (RustSec)
-        uses: rustsec/audit-check@v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+        run: cargo audit --target-os windows
 
   build:
     name: Build installer

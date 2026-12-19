@@ -5,8 +5,8 @@ members = ["apps/desktop/src-tauri", "crates/*"]
 [workspace.package]
 version = "1.0.0"
 edition = "2024"
-# 1.88: let chains (edition 2024) and keyring 4 (M7).
-rust-version = "1.88"
+# 1.93: sevenz-rust2 0.21, zip 9.10, rusqlite 0.44.
+rust-version = "1.93"
 license = "MIT"
 authors = ["Paparats"]
 publish = false
@@ -31,7 +31,7 @@ tracing = "0.1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 
 # Storage, network, crypto, dates
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 # Schannel on Windows through native-tls: no OpenSSL, no aws-lc/ring build.
 reqwest = { version = "0.13", default-features = false, features = ["native-tls"] }
 # 0.11 is the version ed25519-dalek 3 already pulls in (one SHA-2 implementation in the tree).
@@ -86,10 +86,10 @@ winreg = "0.56"
 windows = "0.62"
 # `IIterable<Uri>` for `AddPackageAsync` (the version `windows` 0.62 itself uses).
 windows-collections = "0.3"
-# Portable ZIP packages (features per crate). 7.x keeps the deflate64 support the installer needs.
-zip = { version = "7.2", default-features = false }
+# Portable ZIP packages (features per crate). 9.x patches zip-slip/symlink/deflate advisories.
+zip = { version = "9.10", default-features = false }
 # Pure-Rust 7z extraction for portable .7z packages (0.4).
-sevenz-rust2 = { version = "0.20", default-features = false, features = ["compress", "deflate"] }
+sevenz-rust2 = { version = "0.21", default-features = false, features = ["compress", "deflate"] }
 # OAuth tokens in the Windows Credential Manager.
 keyring = "4"
 keyring-core = "1"

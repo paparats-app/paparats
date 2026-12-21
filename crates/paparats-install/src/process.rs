@@ -122,6 +122,12 @@ async fn run_inner(run: Run, gate: Option<&mut Gate>) -> Result<i32, InstallErro
         }
         let _ = child.start_kill();
         let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
+    } else if let Some(job) = &job {
+        // A self-removing uninstaller may hand cleanup off to a temporary child that
+        // cannot proceed until this parent exits. Do not kill it when dropping the job
+        // after observing a real exit code. Keep the kill-on-close guard armed on errors
+        // and if the running future is dropped.
+        job.allow_children_to_finish()?;
     }
     outcome
 }
@@ -216,6 +222,134 @@ mod tests {
             Err(InstallError::Cancelled)
         ));
         assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    // Launch the test binary itself as a harmless stand-in for an installer and its
+    // detached cleanup helper. The files are synchronization points, not timing guesses.
+    #[cfg(windows)]
+    fn fixture_run(dir: &Path, test: &str) -> Run {
+        Run {
+            program: std::env::current_exe().unwrap(),
+            args: vec!["--ignored".into(), "--exact".into(), test.into()],
+            dir: Some(dir.to_path_buf()),
+            timeout: Duration::from_secs(30),
+            elevate: false,
+        }
+    }
+
+    #[cfg(windows)]
+    fn fixture_wait(path: &Path) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while !path.exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "fixture signal missing"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[cfg(windows)]
+    async fn fixture_wait_async(path: &Path) {
+        tokio::time::timeout(Duration::from_secs(15), async {
+            while !path.exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "subprocess fixture, launched by process runner tests"]
+    #[allow(clippy::zombie_processes)] // The helper intentionally outlives this parent.
+    fn process_job_parent_fixture() {
+        let dir = std::env::current_dir().unwrap();
+        if !dir.join("paparats-job-fixture").exists() {
+            return;
+        }
+        // The driver signals start only after run_inner has spawned and assigned us.
+        fixture_wait(&dir.join("start"));
+        let helper = fixture_run(&dir, "process::tests::process_job_child_fixture");
+        let child = command(&helper).spawn().unwrap();
+        drop(child);
+        fixture_wait(&dir.join("finish-parent"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "subprocess fixture, launched by the parent fixture"]
+    fn process_job_child_fixture() {
+        let dir = std::env::current_dir().unwrap();
+        if !dir.join("paparats-job-fixture").exists() {
+            return;
+        }
+        std::fs::write(dir.join("child-pid"), std::process::id().to_string()).unwrap();
+        std::fs::write(dir.join("child-ready"), b"").unwrap();
+        fixture_wait(&dir.join("finish-child"));
+        std::fs::write(dir.join("cleanup-complete"), b"").unwrap();
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn normal_exit_preserves_detached_cleanup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        std::fs::write(path.join("paparats-job-fixture"), b"").unwrap();
+        let parent = fixture_run(path, "process::tests::process_job_parent_fixture");
+        let (result, probe) = tokio::join!(
+            biased;
+            run(parent),
+            async {
+                std::fs::write(path.join("start"), b"").unwrap();
+                fixture_wait_async(&path.join("child-ready")).await;
+                let probe = fixture_exit_probe(path);
+                std::fs::write(path.join("finish-parent"), b"").unwrap();
+                probe
+            }
+        );
+        assert_eq!(result.unwrap(), 0);
+        // Only now may the helper finish, like FastMD's temporary uninstaller.
+        std::fs::write(path.join("finish-child"), b"").unwrap();
+        fixture_wait_async(&path.join("cleanup-complete")).await;
+        assert!(probe());
+    }
+
+    #[cfg(windows)]
+    fn fixture_exit_probe(path: &Path) -> impl FnOnce() -> bool {
+        let pid: u32 = std::fs::read_to_string(path.join("child-pid"))
+            .unwrap()
+            .parse()
+            .unwrap();
+        sys::test_process_exit_probe(pid).unwrap()
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn cancellation_still_terminates_detached_cleanup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        std::fs::write(path.join("paparats-job-fixture"), b"").unwrap();
+        let parent = fixture_run(path, "process::tests::process_job_parent_fixture");
+        let (ctrl, mut gate) = crate::gate(crate::GateState::OPEN);
+        let (result, probe) = tokio::join!(
+            biased;
+            run_cancellable(parent, &mut gate),
+            async {
+                std::fs::write(path.join("start"), b"").unwrap();
+                fixture_wait_async(&path.join("child-ready")).await;
+                let probe = fixture_exit_probe(path);
+                ctrl.cancel();
+                probe
+            }
+        );
+        assert!(matches!(result, Err(InstallError::Cancelled)));
+        // Observe the actual child exiting before allowing its hypothetical cleanup.
+        // If a regression merely kills the direct parent, this test fails.
+        assert!(probe());
+        std::fs::write(path.join("finish-child"), b"").unwrap();
+        assert!(!path.join("cleanup-complete").exists());
     }
 
     #[tokio::test]

@@ -82,5 +82,9 @@ impl ProcessJob {
 
     pub(crate) fn assign(&self, _pid: u32) {}
 
+    pub(crate) fn allow_children_to_finish(&self) -> Result<(), InstallError> {
+        Ok(())
+    }
+
     pub(crate) fn terminate(&self) {}
 }

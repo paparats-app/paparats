@@ -127,7 +127,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Restore catalog snapshot
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: catalog-snapshot
           path: apps/desktop/src-tauri/catalog-snapshot
@@ -178,13 +178,13 @@ jobs:
           node-version: 24
 
       - name: Download x64 bundle
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: nsis-x64
           path: bundles/x64
 
       - name: Download arm64 bundle
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: nsis-arm64
           path: bundles/arm64

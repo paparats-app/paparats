@@ -83,8 +83,11 @@ jobs:
       - name: Install cargo-audit
         uses: taiki-e/install-action@cargo-audit
 
+      - name: Test Windows audit guard
+        run: node --test scripts/audit-windows.test.mjs
+
       - name: Audit Rust dependencies (RustSec)
-        run: cargo audit --target-os windows
+        run: node scripts/audit-windows.mjs
 
   build:
     name: Build installer

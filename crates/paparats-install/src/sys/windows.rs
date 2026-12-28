@@ -749,11 +749,40 @@ impl ProcessJob {
         let _ = unsafe { AssignProcessToJobObject(*self.0, *proc_handle) };
     }
 
+    /// Disarm kill-on-close only after the direct installer has exited normally. Its
+    /// children may still be finishing a handoff (e.g. deleting the original uninstaller).
+    pub(crate) fn allow_children_to_finish(&self) -> Result<(), InstallError> {
+        // This private job was created with only KILL_ON_JOB_CLOSE, so zero limits clear it.
+        let info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        // SAFETY: the live job handle and the exact extended-limit structure are valid.
+        unsafe {
+            SetInformationJobObject(
+                *self.0,
+                JobObjectExtendedLimitInformation,
+                (&raw const info).cast(),
+                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        }
+        .map_err(system)
+    }
+
     /// Terminates every process in the job tree.
     pub(crate) fn terminate(&self) {
         // SAFETY: `*self.0` is a live job handle owned by `self`.
         let _ = unsafe { TerminateJobObject(*self.0, 1) };
     }
+}
+
+// Hold the child's process handle from before cancellation so PID reuse cannot mask a leak.
+#[cfg(test)]
+pub(crate) fn test_process_exit_probe(pid: u32) -> Result<impl FnOnce() -> bool, InstallError> {
+    use windows::Win32::System::Threading::PROCESS_SYNCHRONIZE;
+    // SAFETY: this opens only a synchronization handle to the fixture's known process id.
+    let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }.map_err(system)?;
+    // SAFETY: OpenProcess returned an owned handle; close it exactly once.
+    let process = unsafe { Owned::new(handle) };
+    // SAFETY: the owned process handle remains valid throughout the wait.
+    Ok(move || unsafe { WaitForSingleObject(*process, 5000) } == WAIT_OBJECT_0)
 }
 
 // ---------------------------------------------------------------------------------------------
